@@ -35,3 +35,11 @@ export interface UploadedImage {
 
 export const imagesAtom = atom<UploadedImage[]>([]);
 export const materialTextAtom = atom("");
+
+// ── Segmentation configuration being edited ─────────────────────────────
+/**
+ * Active segmentation configuration in the Goal Map editor. The canvas frames,
+ * the Review preview and the Segments dialog all follow this id, so a teacher
+ * always works on one design at a time.
+ */
+export const activeSegmentConfigIdAtom = atom<string | null>(null);

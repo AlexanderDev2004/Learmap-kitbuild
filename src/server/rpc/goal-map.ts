@@ -21,13 +21,20 @@ import {
 } from "@/features/goal-map/lib/goal-map-service.shared";
 import {
 	AutoSegmentInput,
+	DeleteSegmentConfigInput,
 	DeleteSegmentInput,
 	ListSegmentsInput,
+	RenameSegmentConfigInput,
+	SaveSegmentConfigInput,
 	SaveSegmentInput,
 	autoSegmentByDepth,
+	createSegmentConfig,
 	deleteSegment,
+	deleteSegmentConfig,
+	duplicateSegmentConfig,
 	listSegmentConfigs,
 	listSegments,
+	renameSegmentConfig,
 	saveSegment,
 } from "@/features/goal-map/lib/map-segment-service";
 import { authMiddleware, requireRoleMiddleware } from "@/middlewares/auth";
@@ -192,6 +199,86 @@ export const listSegmentConfigsRpc = createServerFn()
 		),
 	);
 
+export const createSegmentConfigRpc = createServerFn({ method: "POST" })
+	.middleware([requireRoleMiddleware("teacher", "admin")])
+	.inputValidator((raw) => Schema.decodeUnknownSync(SaveSegmentConfigInput)(raw))
+	.handler(({ data }) =>
+		AppRuntime.runPromise(
+			createSegmentConfig(data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("createSegmentConfig"),
+				Effect.tapError(logRpcError("createSegmentConfig")),
+				Effect.catchTags({
+					GoalMapNotFoundError: () => Rpc.notFound("Goal map"),
+				}),
+				Effect.catchAll(logAndReturnError("createSegmentConfig")),
+				Effect.catchAllDefect(logAndReturnDefect("createSegmentConfig")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
+export const renameSegmentConfigRpc = createServerFn({ method: "POST" })
+	.middleware([requireRoleMiddleware("teacher", "admin")])
+	.inputValidator((raw) => Schema.decodeUnknownSync(RenameSegmentConfigInput)(raw))
+	.handler(({ data }) =>
+		AppRuntime.runPromise(
+			renameSegmentConfig(data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("renameSegmentConfig"),
+				Effect.tapError(logRpcError("renameSegmentConfig")),
+				Effect.catchTags({
+					SegmentConfigNotFoundError: () => Rpc.notFound("Segment configuration"),
+				}),
+				Effect.catchAll(logAndReturnError("renameSegmentConfig")),
+				Effect.catchAllDefect(logAndReturnDefect("renameSegmentConfig")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
+export const duplicateSegmentConfigRpc = createServerFn({ method: "POST" })
+	.middleware([requireRoleMiddleware("teacher", "admin")])
+	.inputValidator((raw) => Schema.decodeUnknownSync(DeleteSegmentConfigInput)(raw))
+	.handler(({ data }) =>
+		AppRuntime.runPromise(
+			duplicateSegmentConfig(data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("duplicateSegmentConfig"),
+				Effect.tapError(logRpcError("duplicateSegmentConfig")),
+				Effect.catchTags({
+					SegmentConfigNotFoundError: () => Rpc.notFound("Segment configuration"),
+				}),
+				Effect.catchAll(logAndReturnError("duplicateSegmentConfig")),
+				Effect.catchAllDefect(logAndReturnDefect("duplicateSegmentConfig")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
+export const deleteSegmentConfigRpc = createServerFn({ method: "POST" })
+	.middleware([requireRoleMiddleware("teacher", "admin")])
+	.inputValidator((raw) => Schema.decodeUnknownSync(DeleteSegmentConfigInput)(raw))
+	.handler(({ data }) =>
+		AppRuntime.runPromise(
+			deleteSegmentConfig(data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("deleteSegmentConfig"),
+				Effect.tapError(logRpcError("deleteSegmentConfig")),
+				Effect.catchTags({
+					SegmentConfigNotFoundError: () => Rpc.notFound("Segment configuration"),
+				}),
+				Effect.catchAll(logAndReturnError("deleteSegmentConfig")),
+				Effect.catchAllDefect(logAndReturnDefect("deleteSegmentConfig")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
 export const saveSegmentRpc = createServerFn({ method: "POST" })
 	.middleware([requireRoleMiddleware("teacher", "admin")])
 	.inputValidator((raw) => Schema.decodeUnknownSync(SaveSegmentInput)(raw))
@@ -287,6 +374,26 @@ export const GoalMapRpc = {
 		queryOptions({
 			queryKey: [...GoalMapRpc.segments(), "configs", data.goalMapId],
 			queryFn: () => listSegmentConfigsRpc({ data }),
+		}),
+	createSegmentConfig: () =>
+		mutationOptions({
+			mutationKey: [...GoalMapRpc.segments(), "configs"],
+			mutationFn: (data: SaveSegmentConfigInput) => createSegmentConfigRpc({ data }),
+		}),
+	renameSegmentConfig: () =>
+		mutationOptions({
+			mutationKey: [...GoalMapRpc.segments(), "configs"],
+			mutationFn: (data: RenameSegmentConfigInput) => renameSegmentConfigRpc({ data }),
+		}),
+	duplicateSegmentConfig: () =>
+		mutationOptions({
+			mutationKey: [...GoalMapRpc.segments(), "configs"],
+			mutationFn: (data: DeleteSegmentConfigInput) => duplicateSegmentConfigRpc({ data }),
+		}),
+	deleteSegmentConfig: () =>
+		mutationOptions({
+			mutationKey: [...GoalMapRpc.segments(), "configs"],
+			mutationFn: (data: DeleteSegmentConfigInput) => deleteSegmentConfigRpc({ data }),
 		}),
 	listSegments: (data: ListSegmentsInput) =>
 		queryOptions({

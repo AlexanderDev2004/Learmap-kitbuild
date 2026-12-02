@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useAtom } from "jotai";
+import { Copy, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,8 @@ import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { toast } from "@/lib/error-toast";
 import { cn } from "@/lib/utils";
 import { GoalMapRpc } from "@/server/rpc/goal-map";
+
+import { activeSegmentConfigIdAtom } from "../lib/atoms";
 
 type SegmentType = "paragraph" | "depth-topic";
 
@@ -70,12 +73,18 @@ export function SegmentManagerDialog({
 		...GoalMapRpc.listSegmentConfigs({ goalMapId }),
 		enabled: isOpen,
 	});
-	const [activeConfigId, setActiveConfigId] = useState<string | null>(null);
+	const [activeConfigId, setActiveConfigId] = useAtom(activeSegmentConfigIdAtom);
+	const [configForm, setConfigForm] = useState<{
+		mode: "create" | "rename";
+		name: string;
+	} | null>(null);
 	useEffect(() => {
 		if (!isOpen) return;
-		if (activeConfigId && configs?.some((config) => config.id === activeConfigId)) return;
+		// Only seed the selection. Resetting a missing id here would fight a
+		// configuration that was just created and is still being refetched.
+		if (activeConfigId) return;
 		setActiveConfigId(configs?.[0]?.id ?? null);
-	}, [isOpen, configs, activeConfigId]);
+	}, [isOpen, configs, activeConfigId, setActiveConfigId]);
 
 	const activeConfig =
 		configs?.find((config) => config.id === activeConfigId) ?? configs?.[0] ?? null;
@@ -119,6 +128,66 @@ export function SegmentManagerDialog({
 		},
 	});
 
+	const createConfigMutation = useRpcMutation(GoalMapRpc.createSegmentConfig(), {
+		operation: "create segment configuration",
+		showSuccess: true,
+		successMessage: "Configuration created",
+		onSuccess: ({ id }) => {
+			invalidate();
+			setActiveConfigId(id);
+			setConfigForm(null);
+		},
+	});
+	const renameConfigMutation = useRpcMutation(GoalMapRpc.renameSegmentConfig(), {
+		operation: "rename segment configuration",
+		showSuccess: true,
+		successMessage: "Configuration renamed",
+		onSuccess: () => {
+			invalidate();
+			setConfigForm(null);
+		},
+	});
+	const duplicateConfigMutation = useRpcMutation(GoalMapRpc.duplicateSegmentConfig(), {
+		operation: "duplicate segment configuration",
+		showSuccess: true,
+		successMessage: "Configuration duplicated",
+		onSuccess: ({ id }) => {
+			invalidate();
+			setActiveConfigId(id);
+		},
+	});
+	const deleteConfigMutation = useRpcMutation(GoalMapRpc.deleteSegmentConfig(), {
+		operation: "delete segment configuration",
+		showSuccess: true,
+		successMessage: "Configuration deleted",
+		onSuccess: () => {
+			// The next refetch picks the first remaining configuration.
+			setActiveConfigId(null);
+			invalidate();
+		},
+	});
+
+	const submitConfigForm = () => {
+		const name = configForm?.name.trim();
+		if (!configForm || !name) return;
+		if (configForm.mode === "create") {
+			createConfigMutation.mutate({ goalMapId, name });
+		} else if (activeConfig) {
+			renameConfigMutation.mutate({ goalMapId, id: activeConfig.id, name });
+		}
+	};
+
+	const confirmDeleteConfig = () => {
+		if (!activeConfig) return;
+		if (
+			!window.confirm(
+				`Hapus konfigurasi "${activeConfig.name}"? Segmen di dalamnya ikut terhapus.`,
+			)
+		)
+			return;
+		deleteConfigMutation.mutate({ goalMapId, id: activeConfig.id });
+	};
+
 	const [editing, setEditing] = useState<{
 		id: string | null;
 		name: string;
@@ -128,6 +197,15 @@ export function SegmentManagerDialog({
 	} | null>(null);
 
 	const conceptNodes = nodes.filter((n) => n.type === "text");
+
+	// Concepts already placed in another segment of this configuration, plus the
+	// configuration's overall coverage, so the teacher can see what is left.
+	const siblingSegments = configSegments.filter((segment) => segment.id !== editing?.id);
+	const usedByOtherSegment = new Map<string, string>();
+	for (const segment of siblingSegments) {
+		for (const nodeId of segment.nodeIds) usedByOtherSegment.set(nodeId, segment.name);
+	}
+	const coveredConcepts = new Set(configSegments.flatMap((segment) => segment.nodeIds));
 
 	const openNew = () => {
 		// A new segment belongs to the configuration on screen, and follows that
@@ -323,9 +401,15 @@ export function SegmentManagerDialog({
 							</div>
 						</div>
 						<div className="space-y-1.5">
-							<label className="text-sm font-medium">
-								Konsep dalam segmen ({editing.nodeIds.length} dipilih)
-							</label>
+							<div className="flex items-center justify-between gap-2">
+								<label className="text-sm font-medium">
+									Konsep dalam segmen ({editing.nodeIds.length} dipilih)
+								</label>
+								<span className="text-muted-foreground shrink-0 text-xs">
+									{coveredConcepts.size}/{conceptNodes.length} tercakup ·{" "}
+									{Math.max(conceptNodes.length - coveredConcepts.size, 0)} belum
+								</span>
+							</div>
 							<div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-2">
 								{conceptNodes.length === 0 && (
 									<p className="text-muted-foreground p-2 text-sm">
@@ -347,6 +431,11 @@ export function SegmentManagerDialog({
 												onChange={() => toggleNode(node.id)}
 											/>
 											<span className="truncate">{label}</span>
+											{usedByOtherSegment.has(node.id) && (
+												<span className="text-muted-foreground ml-auto shrink-0 text-[10px]">
+													di {usedByOtherSegment.get(node.id)}
+												</span>
+											)}
 										</label>
 									);
 								})}
@@ -368,25 +457,116 @@ export function SegmentManagerDialog({
 					<div className="space-y-4">
 						<div className="space-y-1.5">
 							<span className="text-sm font-medium">Konfigurasi segmentasi</span>
-							<Select
-								value={activeConfig?.id ?? ""}
-								onValueChange={setActiveConfigId}
-							>
-								<SelectTrigger className="w-full">
-									<SelectValue placeholder="Pilih konfigurasi" />
-								</SelectTrigger>
-								<SelectContent>
-									{(configs ?? []).map((config) => (
-										<SelectItem key={config.id} value={config.id}>
-											{config.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-							<p className="text-muted-foreground text-xs">
-								{(configs ?? []).length} konfigurasi · {configSegments.length}{" "}
-								segmen di konfigurasi ini
-							</p>
+							<div className="flex items-center gap-1">
+								<Select
+									value={activeConfig?.id ?? ""}
+									onValueChange={setActiveConfigId}
+								>
+									<SelectTrigger className="w-full">
+										<SelectValue placeholder="Pilih konfigurasi" />
+									</SelectTrigger>
+									<SelectContent>
+										{(configs ?? []).map((config) => (
+											<SelectItem key={config.id} value={config.id}>
+												{config.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<Button
+									size="icon"
+									variant="outline"
+									aria-label="Konfigurasi baru"
+									title="Konfigurasi baru"
+									onClick={() =>
+										setConfigForm({
+											mode: "create",
+											name: `Segmentasi ${(configs?.length ?? 0) + 1}`,
+										})
+									}
+								>
+									<Plus className="size-4" />
+								</Button>
+								<Button
+									size="icon"
+									variant="outline"
+									aria-label="Ganti nama konfigurasi"
+									title="Ganti nama konfigurasi"
+									disabled={!activeConfig}
+									onClick={() =>
+										activeConfig &&
+										setConfigForm({ mode: "rename", name: activeConfig.name })
+									}
+								>
+									<Pencil className="size-4" />
+								</Button>
+								<Button
+									size="icon"
+									variant="outline"
+									aria-label="Duplikat konfigurasi"
+									title="Duplikat konfigurasi"
+									disabled={!activeConfig || duplicateConfigMutation.isPending}
+									onClick={() =>
+										activeConfig &&
+										duplicateConfigMutation.mutate({
+											goalMapId,
+											id: activeConfig.id,
+										})
+									}
+								>
+									<Copy className="size-4" />
+								</Button>
+								<Button
+									size="icon"
+									variant="outline"
+									aria-label="Hapus konfigurasi"
+									title="Hapus konfigurasi"
+									disabled={!activeConfig || deleteConfigMutation.isPending}
+									onClick={confirmDeleteConfig}
+								>
+									<Trash2 className="size-4 text-destructive" />
+								</Button>
+							</div>
+							{configForm ? (
+								<div className="flex items-center gap-1">
+									<Input
+										ref={(el) => {
+											el?.focus();
+										}}
+										value={configForm.name}
+										aria-label="Nama konfigurasi"
+										onChange={(e) =>
+											setConfigForm({ ...configForm, name: e.target.value })
+										}
+										onKeyDown={(e) => {
+											if (e.key === "Enter") submitConfigForm();
+											if (e.key === "Escape") setConfigForm(null);
+										}}
+									/>
+									<Button
+										size="sm"
+										onClick={submitConfigForm}
+										disabled={
+											createConfigMutation.isPending ||
+											renameConfigMutation.isPending
+										}
+									>
+										Simpan
+									</Button>
+									<Button
+										size="sm"
+										variant="ghost"
+										onClick={() => setConfigForm(null)}
+									>
+										Batal
+									</Button>
+								</div>
+							) : (
+								<p className="text-muted-foreground text-xs">
+									{(configs ?? []).length} konfigurasi · {configSegments.length}{" "}
+									segmen di konfigurasi ini
+								</p>
+							)}
 						</div>
 
 						<div className="space-y-2">
@@ -546,9 +726,11 @@ export function SegmentManagerDialog({
 							</Button>
 							<Button
 								variant="secondary"
-								onClick={() => autoMutation.mutate({ goalMapId })}
+								onClick={() =>
+									autoMutation.mutate({ goalMapId, configId: activeConfig?.id })
+								}
 								disabled={autoMutation.isPending || conceptNodes.length === 0}
-								title="Membagi konsep otomatis berdasarkan kedalaman hierarki topik (dari konsep umum ke spesifik). Mengganti segmen Depth-Topic yang ada."
+								title="Membagi konsep otomatis berdasarkan kedalaman hierarki topik (dari konsep umum ke spesifik). Mengganti segmen di konfigurasi ini."
 							>
 								{autoMutation.isPending ? (
 									<Loader2 className="mr-2 size-4 animate-spin" />

@@ -7,6 +7,13 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Suspense, useCallback, useEffect, useMemo, useState, lazy } from "react";
 
 import "@xyflow/react/dist/style.css";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import { AddConceptDialog } from "@/features/goal-map/components/add-concept-dialog";
 import { AddLinkDialog } from "@/features/goal-map/components/add-link-dialog";
 import { EditorToolbar } from "@/features/goal-map/components/editor-toolbar";
@@ -15,6 +22,7 @@ import { SaveDialog, WarningsPanel } from "@/features/goal-map/components/save-d
 import { SegmentManagerDialog } from "@/features/goal-map/components/segment-manager-dialog";
 import { useSaveDialog } from "@/features/goal-map/hooks/use-save-dialog";
 import {
+	activeSegmentConfigIdAtom,
 	conceptDialogOpenAtom,
 	contextMenuAtom,
 	editNodeAtom,
@@ -81,6 +89,31 @@ export function GoalMapEditor() {
 		...GoalMapRpc.listSegments({ goalMapId }),
 		enabled: !isNewMap,
 	});
+	// The editor works on one segmentation design at a time: the canvas frames,
+	// the Review preview and the Segments dialog all follow this configuration.
+	const { data: segmentConfigsData } = useRpcQuery({
+		...GoalMapRpc.listSegmentConfigs({ goalMapId }),
+		enabled: !isNewMap,
+	});
+	const configs = useMemo(() => segmentConfigsData ?? [], [segmentConfigsData]);
+	const [activeConfigId, setActiveConfigId] = useAtom(activeSegmentConfigIdAtom);
+	const activeConfig =
+		configs.find((config) => config.id === activeConfigId) ?? configs[0] ?? null;
+	useEffect(() => {
+		// Seed the selection once; a freshly created configuration is already
+		// selected and must not be replaced while its refetch is in flight.
+		if (activeConfigId || configs.length === 0) return;
+		setActiveConfigId(configs[0].id);
+	}, [configs, activeConfigId, setActiveConfigId]);
+	const activeSegments = useMemo(
+		() =>
+			(segments ?? []).filter((segment) =>
+				segment.configId
+					? segment.configId === activeConfig?.id
+					: activeConfig?.id === configs[0]?.id,
+			),
+		[segments, activeConfig, configs],
+	);
 	const { data: topics, isLoading: topicsLoading } = useRpcQuery(TopicRpc.listTopics());
 	const { data: kitStatus } = useRpcQuery({
 		...KitRpc.getKitStatus(goalMapId),
@@ -99,20 +132,20 @@ export function GoalMapEditor() {
 	const [reviewSegmentId, setReviewSegmentId] = useState<string | null>(null);
 	const reviewSegment =
 		reviewSegmentId != null
-			? ((segments ?? []).find((s) => s.id === reviewSegmentId) ?? null)
+			? (activeSegments.find((s) => s.id === reviewSegmentId) ?? null)
 			: null;
 	const reviewHiddenIds = useMemo(() => {
 		const hidden = new Set<string>();
 		if (reviewMode && reviewSegment) {
 			const activeIds = new Set(reviewSegment.nodeIds);
-			for (const segment of segments ?? []) {
+			for (const segment of activeSegments) {
 				for (const nodeId of segment.nodeIds) {
 					if (!activeIds.has(nodeId)) hidden.add(nodeId);
 				}
 			}
 		}
 		return hidden;
-	}, [reviewMode, reviewSegment, segments]);
+	}, [reviewMode, reviewSegment, activeSegments]);
 	const startReview = useCallback(() => {
 		setReviewSegmentId(null);
 		setReviewMode(true);
@@ -509,7 +542,7 @@ export function GoalMapEditor() {
 	}, [segments]);
 
 	const segmentFrameNodes = useMemo(() => {
-		const list = segments ?? [];
+		const list = activeSegments;
 		if (list.length === 0) return [];
 		const rfNodes = getNodes();
 		const measured = (id: string) => {
@@ -595,7 +628,7 @@ export function GoalMapEditor() {
 			} as Node;
 			return frameNode;
 		});
-	}, [segments, frameBounds, stableNodes, getNodes, selectedIdSet]);
+	}, [activeSegments, frameBounds, stableNodes, getNodes, selectedIdSet]);
 
 	// ── Blueprint-style groups ──────────────────────────────────
 	// Selection lives in local state (selectedIdSet) and is injected into the
@@ -1210,9 +1243,29 @@ export function GoalMapEditor() {
 					/>
 				)}
 
+				{!reviewMode && configs.length > 0 && (
+					<div className="absolute top-3 left-4 z-20 flex items-center gap-2 rounded-lg border bg-white/90 px-2 py-1 shadow-sm backdrop-blur-sm">
+						<span className="text-muted-foreground text-xs font-medium">
+							Konfigurasi
+						</span>
+						<Select value={activeConfig?.id ?? ""} onValueChange={setActiveConfigId}>
+							<SelectTrigger className="h-7 w-52 text-xs">
+								<SelectValue placeholder="Pilih konfigurasi" />
+							</SelectTrigger>
+							<SelectContent>
+								{configs.map((config) => (
+									<SelectItem key={config.id} value={config.id}>
+										{config.name}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+				)}
+
 				{reviewMode ? (
 					<div className="absolute top-3 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm">
-						{(segments ?? []).map((segment, index) => (
+						{activeSegments.map((segment, index) => (
 							<button
 								key={segment.id}
 								type="button"
@@ -1284,7 +1337,7 @@ export function GoalMapEditor() {
 						}
 						onOpenSegments={() => setSegmentsOpen(true)}
 						onToggleReview={
-							!isNewMap && (segments?.length ?? 0) > 0 ? startReview : undefined
+							!isNewMap && activeSegments.length > 0 ? startReview : undefined
 						}
 						canCreateGroup={groupSelection.concepts >= 1}
 						onCreateGroup={createGroupFromSelection}

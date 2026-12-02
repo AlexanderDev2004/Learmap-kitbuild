@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
 import { computeDepthSegments } from "@/features/goal-map/lib/segmentation";
@@ -48,8 +48,33 @@ export const DeleteSegmentInput = Schema.Struct({
 });
 export type DeleteSegmentInput = typeof DeleteSegmentInput.Type;
 
+export const SaveSegmentConfigInput = Schema.Struct({
+	goalMapId: NonEmpty("Goal map ID"),
+	name: NonEmpty("Configuration name"),
+});
+export type SaveSegmentConfigInput = typeof SaveSegmentConfigInput.Type;
+
+export const RenameSegmentConfigInput = Schema.Struct({
+	goalMapId: NonEmpty("Goal map ID"),
+	id: NonEmpty("Configuration ID"),
+	name: NonEmpty("Configuration name"),
+});
+export type RenameSegmentConfigInput = typeof RenameSegmentConfigInput.Type;
+
+export const DeleteSegmentConfigInput = Schema.Struct({
+	goalMapId: NonEmpty("Goal map ID"),
+	id: NonEmpty("Configuration ID"),
+});
+export type DeleteSegmentConfigInput = typeof DeleteSegmentConfigInput.Type;
+
+export const DuplicateSegmentConfigInput = DeleteSegmentConfigInput;
+export type DuplicateSegmentConfigInput = typeof DuplicateSegmentConfigInput.Type;
+
 export const AutoSegmentInput = Schema.Struct({
 	goalMapId: NonEmpty("Goal map ID"),
+	// Configuration the generated segments belong to. Omitted falls back to the
+	// depth configuration, which is what callers did before configurations.
+	configId: Schema.optional(NonEmpty("Configuration ID")),
 });
 export type AutoSegmentInput = typeof AutoSegmentInput.Type;
 
@@ -170,6 +195,183 @@ export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
 	);
 });
 
+/** Next free position in a map's configuration list. */
+const nextConfigOrder = (goalMapId: string) =>
+	Effect.gen(function* () {
+		const db = yield* Database;
+		const rows = yield* db
+			.select({ orderIndex: segmentConfigs.orderIndex })
+			.from(segmentConfigs)
+			.where(and(eq(segmentConfigs.goalMapId, goalMapId), isNull(segmentConfigs.deletedAt)));
+		return rows.reduce((max, row) => Math.max(max, row.orderIndex), -1) + 1;
+	});
+
+/** Load a configuration that belongs to the map, or fail with NotFound. */
+const requireSegmentConfig = (goalMapId: string, id: string) =>
+	Effect.gen(function* () {
+		const db = yield* Database;
+		const rows = yield* db
+			.select()
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.id, id),
+					eq(segmentConfigs.goalMapId, goalMapId),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		if (!rows[0]) return yield* new SegmentConfigNotFoundError({ configId: id });
+		return rows[0];
+	});
+
+export const createSegmentConfig = Effect.fn("createSegmentConfig")(function* (
+	input: SaveSegmentConfigInput,
+) {
+	const db = yield* Database;
+	const goalMap = yield* db
+		.select({ id: goalMaps.id })
+		.from(goalMaps)
+		.where(and(eq(goalMaps.id, input.goalMapId), isNull(goalMaps.deletedAt)))
+		.limit(1);
+	if (!goalMap[0]) return yield* new GoalMapNotFoundError({ goalMapId: input.goalMapId });
+
+	const orderIndex = yield* nextConfigOrder(input.goalMapId);
+	const [created] = yield* db
+		.insert(segmentConfigs)
+		.values({
+			id: crypto.randomUUID(),
+			goalMapId: input.goalMapId,
+			name: input.name.trim(),
+			orderIndex,
+		})
+		.returning({ id: segmentConfigs.id });
+	return { id: created.id };
+});
+
+export const renameSegmentConfig = Effect.fn("renameSegmentConfig")(function* (
+	input: RenameSegmentConfigInput,
+) {
+	const db = yield* Database;
+	yield* requireSegmentConfig(input.goalMapId, input.id);
+	yield* db
+		.update(segmentConfigs)
+		.set({ name: input.name.trim() })
+		.where(and(eq(segmentConfigs.id, input.id), eq(segmentConfigs.goalMapId, input.goalMapId)));
+	return { id: input.id };
+});
+
+/** Copy a configuration and its segments; the copy is independent. */
+export const duplicateSegmentConfig = Effect.fn("duplicateSegmentConfig")(function* (
+	input: DuplicateSegmentConfigInput,
+) {
+	const db = yield* Database;
+	const source = yield* requireSegmentConfig(input.goalMapId, input.id);
+
+	const segments = yield* db
+		.select()
+		.from(mapSegments)
+		.where(
+			and(
+				eq(mapSegments.goalMapId, input.goalMapId),
+				eq(mapSegments.configId, input.id),
+				isNull(mapSegments.deletedAt),
+			),
+		)
+		.orderBy(asc(mapSegments.orderIndex), asc(mapSegments.createdAt));
+
+	const orderIndex = yield* nextConfigOrder(input.goalMapId);
+	const [created] = yield* db
+		.insert(segmentConfigs)
+		.values({
+			id: crypto.randomUUID(),
+			goalMapId: input.goalMapId,
+			name: `${source.name} (copy)`,
+			orderIndex,
+		})
+		.returning({ id: segmentConfigs.id });
+
+	if (segments.length > 0) {
+		yield* db.insert(mapSegments).values(
+			segments.map((segment) => ({
+				id: crypto.randomUUID(),
+				goalMapId: input.goalMapId,
+				configId: created.id,
+				name: segment.name,
+				type: segment.type,
+				orderIndex: segment.orderIndex,
+				color: segment.color,
+				nodeIds: Array.isArray(segment.nodeIds) ? segment.nodeIds : [],
+				frameBounds: segment.frameBounds,
+			})),
+		);
+	}
+
+	return { id: created.id };
+});
+
+export const deleteSegmentConfig = Effect.fn("deleteSegmentConfig")(function* (
+	input: DeleteSegmentConfigInput,
+) {
+	const db = yield* Database;
+	yield* requireSegmentConfig(input.goalMapId, input.id);
+	const now = new Date();
+	// Soft-delete the segments with their configuration so no orphaned step can
+	// show up in the editor or the learner bar.
+	yield* db
+		.update(mapSegments)
+		.set({ deletedAt: now })
+		.where(
+			and(
+				eq(mapSegments.goalMapId, input.goalMapId),
+				eq(mapSegments.configId, input.id),
+				isNull(mapSegments.deletedAt),
+			),
+		);
+	yield* db
+		.update(segmentConfigs)
+		.set({ deletedAt: now })
+		.where(and(eq(segmentConfigs.id, input.id), eq(segmentConfigs.goalMapId, input.goalMapId)));
+	return true;
+});
+
+/**
+ * One concept belongs to at most one segment of a configuration. Saving a
+ * segment removes its concepts from the configuration's other segments.
+ */
+const claimConcepts = (
+	goalMapId: string,
+	configId: string,
+	segmentId: string,
+	nodeIds: readonly string[],
+) =>
+	Effect.gen(function* () {
+		if (nodeIds.length === 0) return;
+		const db = yield* Database;
+		const siblings = yield* db
+			.select({ id: mapSegments.id, nodeIds: mapSegments.nodeIds })
+			.from(mapSegments)
+			.where(
+				and(
+					eq(mapSegments.goalMapId, goalMapId),
+					eq(mapSegments.configId, configId),
+					ne(mapSegments.id, segmentId),
+					isNull(mapSegments.deletedAt),
+				),
+			);
+
+		for (const sibling of siblings) {
+			const current = Array.isArray(sibling.nodeIds) ? sibling.nodeIds : [];
+			const next = current.filter((id) => !nodeIds.includes(id));
+			if (next.length !== current.length) {
+				yield* db
+					.update(mapSegments)
+					.set({ nodeIds: next })
+					.where(eq(mapSegments.id, sibling.id));
+			}
+		}
+	});
+
 /** Default group colors used when none is chosen (auto depth-topic levels). */
 export const SEGMENT_COLOR_PALETTE = [
 	"#2563eb",
@@ -249,6 +451,11 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 	}
 
 	if (input.id) {
+		const existing = yield* db
+			.select({ configId: mapSegments.configId })
+			.from(mapSegments)
+			.where(and(eq(mapSegments.id, input.id), isNull(mapSegments.deletedAt)))
+			.limit(1);
 		// frameBounds is only written when the client sends it (frame drag/
 		// resize). Rename/recolor from the Segment dialog omit the field so a
 		// teacher's modeled box survives metadata edits instead of resetting
@@ -262,6 +469,11 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 			.update(mapSegments)
 			.set(values)
 			.where(and(eq(mapSegments.id, input.id), isNull(mapSegments.deletedAt)));
+
+		const effectiveConfigId = input.configId ?? existing[0]?.configId ?? null;
+		if (effectiveConfigId) {
+			yield* claimConcepts(input.goalMapId, effectiveConfigId, input.id, input.nodeIds);
+		}
 		return { id: input.id };
 	}
 
@@ -275,16 +487,15 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 			input.type === "depth-topic" ? 1 : 0,
 		)).id;
 
-	const [row] = yield* db
-		.insert(mapSegments)
-		.values({
-			...base,
-			configId,
-			frameBounds: input.frameBounds ?? null,
-			id: crypto.randomUUID(),
-		})
-		.returning({ id: mapSegments.id });
-	return { id: row.id };
+	const segmentId = crypto.randomUUID();
+	yield* db.insert(mapSegments).values({
+		...base,
+		id: segmentId,
+		configId,
+		frameBounds: input.frameBounds ?? null,
+	});
+	yield* claimConcepts(input.goalMapId, configId, segmentId, input.nodeIds);
+	return { id: segmentId };
 });
 
 export const deleteSegment = Effect.fn("deleteSegment")(function* (input: DeleteSegmentInput) {
@@ -312,11 +523,9 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 		return yield* new GoalMapNotFoundError({ goalMapId: input.goalMapId });
 	}
 
-	const config = yield* ensureSegmentConfig(
-		input.goalMapId,
-		LEGACY_CONFIG_NAMES["depth-topic"],
-		1,
-	);
+	const config = input.configId
+		? yield* requireSegmentConfig(input.goalMapId, input.configId)
+		: yield* ensureSegmentConfig(input.goalMapId, LEGACY_CONFIG_NAMES["depth-topic"], 1);
 
 	yield* db
 		.update(mapSegments)
