@@ -61,7 +61,7 @@ export function LearnerList({
 						</span>
 					</div>
 					<span className="text-xs font-semibold tabular-nums">
-						{learner.score !== null ? (learner.score * 100).toFixed(1) : "-"}
+						{learner.score !== null ? learner.score.toFixed(1) : "-"}
 					</span>
 				</button>
 			))}

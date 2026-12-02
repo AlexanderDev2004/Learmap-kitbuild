@@ -39,6 +39,7 @@ import {
 	LearnerSummaryTextSchema,
 	latestDiagnosisByLearnerMap,
 	PerLinkDiagnosisSchema,
+	scoreToPercent,
 } from "./analytics-service.shared";
 
 export type LearnerMapResult = Awaited<
@@ -391,7 +392,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 								? "summarizing"
 								: undefined,
 					status: lm.status,
-					score: diagnosis?.score ?? null,
+					score: scoreToPercent(diagnosis?.score ?? null),
 					attempt: lm.attempt,
 					submittedAt: lm.submittedAt?.getTime() ?? null,
 					mapBuildDurationSeconds,

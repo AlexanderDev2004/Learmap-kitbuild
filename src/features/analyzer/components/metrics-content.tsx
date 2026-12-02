@@ -535,7 +535,7 @@ function PerformanceList({ learners }: PerformanceListProps) {
 							getScorePill(learner.score),
 						)}
 					>
-						{learner.score !== null ? `${learner.score}%` : "N/A"}
+						{learner.score !== null ? `${learner.score.toFixed(1)}%` : "N/A"}
 					</span>
 				</div>
 			))}

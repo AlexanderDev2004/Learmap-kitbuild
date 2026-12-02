@@ -88,6 +88,8 @@ export const LearnerAnalyticsSchema = Schema.Struct({
 		Schema.Union(Schema.Literal("concept_map"), Schema.Literal("summarizing")),
 	),
 	status: MapStatusSchema,
+	// Percentage (0-100). Diagnosis rows store a 0-1 ratio; the analytics
+	// query converts it once so every consumer and export shares the scale.
 	score: Schema.NullOr(Schema.Number),
 	attempt: Schema.Number,
 	submittedAt: Schema.NullOr(Schema.Number),
@@ -139,6 +141,12 @@ export type LearnerMapDiagnosis = {
 	perLink: unknown;
 	createdAt: Date;
 };
+
+/** Comparator scores are ratios (0-1); analytics reports them as percentages. */
+export function scoreToPercent(score: number | null): number | null {
+	if (score === null) return null;
+	return Math.round(score * 10000) / 100;
+}
 
 /**
  * One diagnosis per learner map, newest first. A learner map can accumulate

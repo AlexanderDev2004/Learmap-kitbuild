@@ -17,7 +17,7 @@ const mockAnalytics = {
 			condition: "concept_map" as const,
 			status: "submitted" as const,
 			attempt: 1,
-			score: 0.8,
+			score: 80,
 			correct: 4,
 			missing: 1,
 			excessive: 0,
@@ -47,7 +47,7 @@ const mockAnalytics = {
 			condition: "summarizing" as const,
 			status: "submitted" as const,
 			attempt: 1,
-			score: 0.6,
+			score: 60,
 			correct: 3,
 			missing: 2,
 			excessive: 1,
@@ -81,10 +81,10 @@ const mockAnalytics = {
 		totalLearners: 2,
 		submittedCount: 2,
 		draftCount: 0,
-		avgScore: 0.7,
-		medianScore: 0.7,
-		highestScore: 0.8,
-		lowestScore: 0.6,
+		avgScore: 70,
+		medianScore: 70,
+		highestScore: 80,
+		lowestScore: 60,
 	},
 };
 
@@ -144,7 +144,7 @@ describe("exportAnalyticsData", () => {
 		expect(parsed.goalMap.title).toBe("Test Goal Map");
 		expect(parsed.learners).toHaveLength(2);
 		expect(parsed.notStartedLearners).toHaveLength(1);
-		expect(parsed.summary.avgScore).toBe(0.7);
+		expect(parsed.summary.avgScore).toBe(70);
 		expect(parsed.exportedAt).toBeDefined();
 	});
 

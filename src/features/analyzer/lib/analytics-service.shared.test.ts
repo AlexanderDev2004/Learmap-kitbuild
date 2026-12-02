@@ -4,6 +4,7 @@ import {
 	configurationLabel,
 	type LearnerAnalytics,
 	latestDiagnosisByLearnerMap,
+	scoreToPercent,
 	summarizeLearnersByConfiguration,
 } from "./analytics-service.shared";
 
@@ -151,6 +152,16 @@ describe("summarizeLearnersByConfiguration", () => {
 			}),
 		]);
 		expect(rows[0]?.avgScore).toBe(80);
+	});
+});
+
+describe("scoreToPercent", () => {
+	it("converts a comparator ratio to the percentage analytics reports", () => {
+		expect(scoreToPercent(0.92)).toBe(92);
+		expect(scoreToPercent(1)).toBe(100);
+		expect(scoreToPercent(0)).toBe(0);
+		expect(scoreToPercent(0.9166)).toBe(91.66);
+		expect(scoreToPercent(null)).toBeNull();
 	});
 });
 
