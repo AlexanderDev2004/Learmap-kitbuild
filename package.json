@@ -22,6 +22,8 @@
 		"db:seed:fotosintesis": "tsx --env-file=.env scripts/seed/photosynthesis.ts",
 		"db:seed:java": "tsx --env-file=.env scripts/seed/java.ts",
 		"db:seed:segment-users": "tsx --env-file=.env scripts/seed/segment-test-users.ts",
+		"db:seed:os": "tsx --env-file=.env scripts/seed/os.ts",
+		"db:seed:network": "tsx --env-file=.env scripts/seed/network.ts",
 		"db:seed:wri": "tsx --env-file=.env scripts/seed/wri-2026.ts",
 		"db:reset": "tsx --env-file=.env scripts/seed/reset.ts",
 		"db:reset:full": "tsx --env-file=.env scripts/seed/reset.ts full",

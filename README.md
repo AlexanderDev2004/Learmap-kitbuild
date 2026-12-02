@@ -294,6 +294,23 @@ Each account signs in with password `segmen12345`
 cohorts are added as targets of the "Uji Coba Dua Model Segmen" assignment so
 the two segmentation-model groups can be compared.
 
+`db:seed:os` loads the **Sistem Operasi Frame-Pen fixture**: one goal map with
+14 concepts and 15 propositions, one kit, and two frame-based configurations
+(`Gmap 1 - Segmentasi 1` and `Gmap 1 - Segmentasi 2`). One student-choice
+assignment offers Full Kit-Build plus both configurations. The four test
+accounts `os01..os04@kitbuild.mail` (password `osdemo12345`) already passed the
+pre-test; `os01`, `os02`, and `os03` have submitted attempts for Segmentasi 1,
+Segmentasi 2, and Full respectively, while `os04` is untouched so you can try
+the chooser yourself.
+
+`db:seed:network` loads the same fixture for **Jaringan Komputer**: one goal map
+with 14 concepts and 15 propositions, one kit, and two frame-based configurations
+(`Gmap 1 - Segmentasi 1` and `Gmap 1 - Segmentasi 2`). The four accounts
+`net01..net04@kitbuild.mail` (password `netdemo12345`) also passed the pre-test;
+`net01`, `net02`, and `net03` have submitted attempts for Segmentasi 1,
+Segmentasi 2, and Full respectively, while `net04` is untouched for trying the
+chooser.
+
 This project is using these tech stack, so check their respective documentations for further information:
 
 - [Tanstack Start](https://tanstack.com/start/latest)
