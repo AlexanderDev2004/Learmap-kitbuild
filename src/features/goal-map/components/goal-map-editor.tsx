@@ -856,11 +856,17 @@ export function GoalMapEditor() {
 			const targetGoalMapId =
 				newGoalMapId ?? (goalMapId === "new" ? randomString() : goalMapId);
 			const isCreatingNewMap = goalMapId === "new" || newGoalMapId !== undefined;
+			// The API rejects an empty description (it is optional, but NonEmpty
+			// when present), so an untouched description field must travel as
+			// "no description". Falling back to the loaded meta also keeps an
+			// existing map's description intact when a plain save never offers
+			// the field.
+			const description = (meta.description ?? saveMeta.description)?.trim() || undefined;
 
 			const saveParams = {
 				goalMapId: targetGoalMapId,
 				title: meta.name,
-				description: meta.description || (newGoalMapId ? saveMeta.description : undefined),
+				description,
 				topicId: meta.topicId || undefined,
 				nodes: stableNodes,
 				edges: stableEdges,
