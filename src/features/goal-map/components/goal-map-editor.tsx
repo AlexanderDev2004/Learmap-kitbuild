@@ -259,7 +259,7 @@ export function GoalMapEditor() {
 				goalMapId,
 				id: segment.id,
 				name: segment.name,
-				type: segment.type,
+				configId: segment.configId,
 				orderIndex: segment.orderIndex,
 				color: segment.color ?? undefined,
 				nodeIds: segment.nodeIds,
@@ -608,7 +608,6 @@ export function GoalMapEditor() {
 					color:
 						segment.color ??
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
-					model: segment.type,
 					headerOffset: headerOffsets[placedIndex],
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
@@ -699,7 +698,7 @@ export function GoalMapEditor() {
 					goalMapId,
 					id: segment.id,
 					name: nextName,
-					type: segment.type,
+					configId: segment.configId,
 					orderIndex: segment.orderIndex,
 					color: typeof data.color === "string" ? data.color : (segment.color ?? null),
 					nodeIds: [...segment.nodeIds],

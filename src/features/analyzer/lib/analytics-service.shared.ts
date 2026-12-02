@@ -62,22 +62,12 @@ class LearnerMapNotFoundError extends Data.TaggedError("LearnerMapNotFoundError"
 	readonly learnerMapId: string;
 }> {}
 
-export const SegmentModelSchema = Schema.Union(
-	Schema.Literal("paragraph"),
-	Schema.Literal("depth-topic"),
-	Schema.Literal("both"),
-	Schema.Literal("none"),
-);
-
 export const TeacherAssignmentSchema = Schema.Struct({
 	id: Schema.String,
 	title: Schema.String,
 	goalMapId: Schema.String,
 	goalMapTitle: Schema.optional(Schema.String),
 	kitId: Schema.optional(Schema.String),
-	// Segmentation model this assignment's learners see; "none" marks the
-	// control condition.
-	segmentModel: SegmentModelSchema,
 	totalSubmissions: Schema.Number,
 	avgScore: Schema.optional(Schema.Number),
 	createdAt: Schema.Number,
@@ -119,7 +109,6 @@ export const LearnerAnalyticsSchema = Schema.Struct({
 	// configuration fields name the design this attempt worked through; "Full"
 	// has no segments, and a legacy attempt without a recorded design keeps a
 	// null name so it is never pooled silently.
-	segmentModel: SegmentModelSchema,
 	segmentConfigId: Schema.NullOr(Schema.String),
 	segmentConfigName: Schema.NullOr(Schema.String),
 	configSelection: Schema.NullOr(

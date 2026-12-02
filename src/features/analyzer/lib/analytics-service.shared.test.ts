@@ -28,7 +28,6 @@ const learner = (overrides: Partial<LearnerAnalytics>): LearnerAnalytics => ({
 	postTestTotal: null,
 	postTestScore: null,
 	postTestDurationSeconds: null,
-	segmentModel: "both",
 	segmentConfigId: null,
 	segmentConfigName: null,
 	configSelection: null,

@@ -1,8 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import { index, integer, real, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 
-import { SEGMENT_MODELS } from "@/lib/segment-model";
-
 import { cohorts, user } from "./auth-schema";
 
 const timestamps = {
@@ -118,11 +116,6 @@ export const assignments = sqliteTable(
 			onDelete: "set null",
 		}),
 		delayedPostTestDelayDays: integer("delayed_post_test_delay_days").default(7),
-		// Which segmentation model this assignment's learners see. "both" keeps
-		// the pre-existing behaviour (every segment defined on the goal map);
-		// "none" is the control condition: full map, no segment bar. Derived from
-		// the offered configurations until the legacy field is retired.
-		segmentModel: text("segment_model", { enum: SEGMENT_MODELS }).notNull().default("both"),
 		// Configurations this assignment offers. Ids must belong to goalMapId.
 		allowedConfigIds: text("allowed_config_ids", { mode: "json" })
 			.$type<string[]>()
@@ -167,8 +160,7 @@ export const assignmentTargets = sqliteTable(
 );
 
 // Named segmentation designs owned by a Goal Map. A segment belongs to exactly
-// one configuration; the legacy `map_segments.type` is kept during the expand
-// phase so the old model filter keeps working until the contract ticket.
+// one configuration; configurations are the only segmentation source of truth.
 export const segmentConfigs = sqliteTable(
 	"segment_configs",
 	{
@@ -190,18 +182,12 @@ export const mapSegments = sqliteTable(
 		goalMapId: text("goal_map_id")
 			.notNull()
 			.references(() => goalMaps.id, { onDelete: "cascade" }),
-		// Configuration this segment belongs to. Null only while a database is
-		// being backfilled; every visible segment ends up attached.
+		// Configuration this segment belongs to. Null only for rows soft-deleted
+		// before configurations existed; every visible segment is attached.
 		configId: text("config_id").references(() => segmentConfigs.id, {
 			onDelete: "cascade",
 		}),
 		name: text("name").notNull(),
-		// "paragraph": teacher groups concepts manually following the reading
-		// text structure. "depth-topic": concepts grouped by hierarchy depth
-		// from the general (root) concepts to the specific ones.
-		type: text("type", { enum: ["paragraph", "depth-topic"] })
-			.notNull()
-			.default("paragraph"),
 		orderIndex: integer("order_index").notNull().default(0),
 		// Optional group color (hex) chosen by the teacher; shown on the
 		// student segment bar so each group is visually distinguishable.

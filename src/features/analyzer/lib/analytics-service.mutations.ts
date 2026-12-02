@@ -35,7 +35,6 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				"PostTestTotal",
 				"PostTestScore",
 				"PostTestDurationSeconds",
-				"SegmentModel",
 				"SegmentConfigID",
 				"SegmentConfigName",
 				"ConfigSelection",
@@ -49,7 +48,7 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 		// so the file can be analyzed directly in Excel/R/SPSS.
 		const value = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 		const analytics = input.analytics as {
-			assignment: { title: string; segmentModel: string };
+			assignment: { title: string };
 			learners: Array<Record<string, unknown>>;
 			notStartedLearners?: Array<Record<string, unknown>> | null;
 		};
@@ -80,7 +79,6 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.postTestTotal),
 				value(learner.postTestScore),
 				value(learner.postTestDurationSeconds),
-				value(learner.segmentModel),
 				value(learner.segmentConfigId),
 				value(
 					learner.segmentConfigName ??
@@ -101,7 +99,6 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.studyGroup),
 				"",
 				"",
-				"",
 				"not_started",
 				"",
 				"",
@@ -119,7 +116,6 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				"",
 				"",
 				"",
-				value(analytics.assignment.segmentModel),
 				"",
 				"",
 				"",

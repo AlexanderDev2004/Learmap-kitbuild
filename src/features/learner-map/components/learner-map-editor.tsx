@@ -94,7 +94,6 @@ export function LearnerMapEditor() {
 	const segments = (assignmentData?.segments ?? []) as Array<{
 		id: string;
 		name: string;
-		type: "paragraph" | "depth-topic";
 		orderIndex: number;
 		color?: string | null;
 		nodeIds: string[];
@@ -586,16 +585,6 @@ export function LearnerMapEditor() {
 									}}
 								/>
 								{index + 1}. {segment.name}
-								<span
-									className="ml-1.5 inline-block rounded-full border border-current px-1 text-[9px] font-bold leading-none align-middle"
-									title={
-										segment.type === "paragraph"
-											? "Model Paragraf (struktur bacaan)"
-											: "Model Depth-Topic (kedalaman topik)"
-									}
-								>
-									{segment.type === "paragraph" ? "P" : "D"}
-								</span>
 							</button>
 						))}
 						<button

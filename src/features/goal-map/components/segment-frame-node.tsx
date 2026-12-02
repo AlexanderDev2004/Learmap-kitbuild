@@ -5,19 +5,9 @@ import { memo } from "react";
 
 type SegmentVerdictTone = "correct" | "partial" | "missing" | "none";
 
-/** Which segmentation model produced the segment. */
-export type SegmentModel = "paragraph" | "depth-topic";
-
-const MODEL_BADGE: Record<SegmentModel, { text: string; title: string }> = {
-	paragraph: { text: "P", title: "Model Paragraf (struktur bacaan)" },
-	"depth-topic": { text: "D", title: "Model Depth-Topic (kedalaman topik)" },
-};
-
 type SegmentFrameNodeData = {
 	label: string;
 	color: string;
-	/** Which segmentation model the segment belongs to. */
-	model?: SegmentModel;
 	/** Vertical px offset so headers of overlapping frames never collide. */
 	headerOffset?: number;
 	/** Optional diagnosis badge shown next to the label (Analyzer view). */
@@ -109,14 +99,6 @@ function SegmentFrameNodeComponent({
 					>
 						{data?.label ?? "Segmen"}
 					</span>
-					{data?.model && (
-						<span
-							className="shrink-0 rounded-full bg-white/25 px-1 text-[9px] font-bold leading-none text-white select-none"
-							title={MODEL_BADGE[data.model].title}
-						>
-							{MODEL_BADGE[data.model].text}
-						</span>
-					)}
 				</div>
 			</div>
 			{data?.verdict && (

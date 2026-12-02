@@ -59,7 +59,6 @@ export const getTeacherAssignments = Effect.fn("getTeacherAssignments")(function
 			// Alias: an unaliased kits.id would collide with assignments.id on
 			// the "id" result column and overwrite it (see goal-map-service.queries).
 			kitId: sql<string | null>`kits.id`.as("kit_id"),
-			segmentModel: assignments.segmentModel,
 			createdAt: assignments.createdAt,
 			dueAt: assignments.dueAt,
 			submissionCount: count(learnerMaps.id),
@@ -90,7 +89,6 @@ export const getTeacherAssignments = Effect.fn("getTeacherAssignments")(function
 		goalMapId: row.goalMapId,
 		goalMapTitle: row.goalMapTitle,
 		kitId: row.kitId,
-		segmentModel: row.segmentModel,
 		totalSubmissions: Number(row.submissionCount ?? 0),
 		avgScore: row.avgScore ? Number(row.avgScore) : null,
 		createdAt: row.createdAt?.getTime() ?? 0,
@@ -113,7 +111,6 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			kitId: assignments.kitId,
 			preTestFormId: assignments.preTestFormId,
 			postTestFormId: assignments.postTestFormId,
-			segmentModel: assignments.segmentModel,
 			createdAt: assignments.createdAt,
 			dueAt: assignments.dueAt,
 		})
@@ -384,7 +381,6 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					postTestTotal: postTest?.total ?? null,
 					postTestScore: postTest?.score ?? null,
 					postTestDurationSeconds: postTest?.durationSeconds ?? null,
-					segmentModel: assignment.segmentModel,
 					segmentConfigId: lm.segmentConfigId,
 					segmentConfigName,
 					configSelection: lm.configSelection,
@@ -466,7 +462,6 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			goalMapId: assignment.goalMapId,
 			goalMapTitle: goalMap.title,
 			kitId: assignment.kitId,
-			segmentModel: assignment.segmentModel,
 			totalSubmissions: summary.submittedCount,
 			createdAt: assignment.createdAt?.getTime() ?? 0,
 			dueAt: assignment.dueAt?.getTime() ?? null,

@@ -118,10 +118,7 @@ function AnalyticsCanvasInner({
 	const segmentFrameNodes = useMemo(() => {
 		if (!visibility.showFrames) return [];
 		const hidden = new Set(visibility.hiddenSegmentIds ?? []);
-		const models = visibility.shownModels;
-		const list = (segments ?? []).filter(
-			(s) => !hidden.has(s.id) && (models.length === 0 || models.includes(s.type)),
-		);
+		const list = (segments ?? []).filter((s) => !hidden.has(s.id));
 		if (list.length === 0) return [];
 		if (currentLearnerMaps.length !== 1) return [];
 		const learner = currentLearnerMaps[0];
@@ -182,7 +179,6 @@ function AnalyticsCanvasInner({
 				data: {
 					label: segment.name,
 					color: segment.color ?? "#64748b",
-					model: segment.type,
 					headerOffset: headerOffsets[placedIndex],
 					verdict: verdict
 						? { text: formatSegmentVerdict(verdict), tone: verdict.tone }

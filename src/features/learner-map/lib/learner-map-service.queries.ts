@@ -204,7 +204,6 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 				postTestFormId: assignments.postTestFormId,
 				delayedPostTestFormId: assignments.delayedPostTestFormId,
 				delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
-				segmentModel: assignments.segmentModel,
 				allowedConfigIds: assignments.allowedConfigIds,
 				configPolicy: assignments.configPolicy,
 				allowFullMap: assignments.allowFullMap,
@@ -283,7 +282,6 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 						.select({
 							id: mapSegments.id,
 							name: mapSegments.name,
-							type: mapSegments.type,
 							orderIndex: mapSegments.orderIndex,
 							color: mapSegments.color,
 							nodeIds: mapSegments.nodeIds,
@@ -301,7 +299,6 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 							rows.map((row) => ({
 								id: row.id,
 								name: row.name,
-								type: row.type as "paragraph" | "depth-topic",
 								orderIndex: row.orderIndex,
 								color: row.color,
 								nodeIds: Array.isArray(row.nodeIds) ? row.nodeIds : [],
@@ -319,7 +316,6 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 	type LearnerSegmentRow = {
 		id: string;
 		name: string;
-		type: "paragraph" | "depth-topic";
 		orderIndex: number;
 		color: string | null;
 		nodeIds: string[];

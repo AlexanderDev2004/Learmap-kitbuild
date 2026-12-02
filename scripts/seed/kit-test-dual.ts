@@ -4,16 +4,16 @@
  * Creates a new topic "Uji Coba Dua Model Segmen" (material: Siklus Air):
  *   - Reading text (3 paragraphs) + goal map (9 concepts, 10 propositions)
  *   - ONE kit over that goal map
- *   - SIX segments on the goal map, both thesis models side by side:
- *       P1–P3  (type "paragraph")   — reading-paragraph structure
- *       D1–D3  (type "depth-topic") — hierarchy depth from the root
+ *   - SIX segments on the goal map, grouped into two configurations:
+ *       P1–P3 in "Segmentasi Paragraf" — reading-paragraph structure
+ *       D1–D3 in "Segmentasi Kedalaman" — hierarchy depth from the root
  *   - Pre-Test / Post-Test (5 MCQ about Siklus Air) + perception questionnaire
  *   - One assignment over the kit, targeted at the two Java cohorts
  *
  * Idempotent (safe to re-run). Run AFTER `db:seed`:
  *   npx tsx --env-file=.env scripts/seed/kit-test-dual.ts
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 
 import { Auth } from "@/lib/auth";
@@ -28,6 +28,7 @@ import {
 	kits,
 	mapSegments,
 	questions,
+	segmentConfigs,
 	texts,
 	topics,
 } from "@/server/db/schema/app-schema";
@@ -138,43 +139,43 @@ const EDGES = [
 // Both thesis models on the SAME goal map, clearly prefixed P/D.
 const SEGMENTS: Array<{
 	name: string;
-	type: "paragraph" | "depth-topic";
+	configName: string;
 	color: string;
 	nodeIds: string[];
 }> = [
 	{
 		name: "P1 — Pengertian & Penguapan",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#dc2626",
 		nodeIds: ["siklus-air", "evaporasi", "uap-air"],
 	},
 	{
 		name: "P2 — Kondensasi & Presipitasi",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#d97706",
 		nodeIds: ["kondensasi", "awan", "presipitasi", "hujan"],
 	},
 	{
 		name: "P3 — Air di Daratan",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#16a34a",
 		nodeIds: ["infiltrasi", "aliran-permukaan"],
 	},
 	{
 		name: "D1 — Level 0 (Konsep Inti)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#2563eb",
 		nodeIds: ["siklus-air"],
 	},
 	{
 		name: "D2 — Level 1 (Konsep Utama)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#0891b2",
 		nodeIds: ["evaporasi", "kondensasi", "presipitasi"],
 	},
 	{
 		name: "D3 — Level 2+ (Konsep Rincian)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#9333ea",
 		nodeIds: ["uap-air", "awan", "hujan", "infiltrasi", "aliran-permukaan"],
 	},
@@ -464,17 +465,45 @@ const program = Effect.gen(function* () {
 		yield* Effect.log("  Created goal map: Siklus Air");
 	}
 
-	// 5. Segments — BOTH models on this goal map ---------------------------------
+	// 5. Segments — configurations are the only source of truth --------------
+	const configIdByName = new Map<string, string>();
+	for (const [index, name] of ["Segmentasi Paragraf", "Segmentasi Kedalaman"].entries()) {
+		const existingConfig = yield* db
+			.select({ id: segmentConfigs.id })
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.goalMapId, goalMapId),
+					eq(segmentConfigs.name, name),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		let configId = existingConfig[0]?.id;
+		if (!configId) {
+			configId = randomString();
+			yield* db.insert(segmentConfigs).values({
+				id: configId,
+				goalMapId,
+				name,
+				orderIndex: index,
+			});
+		}
+		configIdByName.set(name, configId);
+	}
+
 	for (const [index, seg] of SEGMENTS.entries()) {
 		const existingSeg = yield* db
 			.select()
 			.from(mapSegments)
 			.where(eq(mapSegments.name, seg.name))
 			.limit(1);
+		const configId = configIdByName.get(seg.configName);
+		if (!configId) throw new Error(`Missing segment configuration: ${seg.configName}`);
 		const values = {
 			goalMapId,
+			configId,
 			name: seg.name,
-			type: seg.type,
 			orderIndex: index,
 			color: seg.color,
 			nodeIds: seg.nodeIds,
@@ -555,6 +584,12 @@ const program = Effect.gen(function* () {
 		preTestFormId,
 		postTestFormId,
 		questionnaireFormId,
+		allowedConfigIds: [
+			configIdByName.get("Segmentasi Paragraf") as string,
+			configIdByName.get("Segmentasi Kedalaman") as string,
+		],
+		configPolicy: "student-choice" as const,
+		allowFullMap: false,
 		createdBy: teacherId,
 	};
 	let assignmentId: string;

@@ -375,7 +375,6 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
 			questionnaireFormId: assignments.questionnaireFormId,
 			delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
-			segmentModel: assignments.segmentModel,
 			allowedConfigIds: assignments.allowedConfigIds,
 			configPolicy: assignments.configPolicy,
 			allowFullMap: assignments.allowFullMap,

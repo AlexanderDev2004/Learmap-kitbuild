@@ -1,10 +1,11 @@
 import { Effect } from "effect";
+import Papa from "papaparse";
 import { describe, expect, it } from "vite-plus/test";
 
 import { exportAnalyticsData } from "./analytics-service.mutations";
 
 const mockAnalytics = {
-	assignment: { title: "Test Assignment", segmentModel: "paragraph" },
+	assignment: { title: "Test Assignment" },
 	goalMap: { id: "gm-1", title: "Test Goal Map" },
 	learners: [
 		{
@@ -31,7 +32,6 @@ const mockAnalytics = {
 			postTestTotal: 5,
 			postTestScore: 100,
 			postTestDurationSeconds: 90,
-			segmentModel: "paragraph" as const,
 			segmentConfigId: "cfg-paragraph",
 			segmentConfigName: "Segmentasi Paragraf",
 			configSelection: "chosen" as const,
@@ -62,7 +62,6 @@ const mockAnalytics = {
 			postTestTotal: null,
 			postTestScore: null,
 			postTestDurationSeconds: null,
-			segmentModel: "paragraph" as const,
 			segmentConfigId: null,
 			segmentConfigName: null,
 			configSelection: null,
@@ -119,13 +118,19 @@ describe("exportAnalyticsData", () => {
 		expect(header.startsWith("UserID,UserEmail,UserName")).toBe(true);
 		expect(
 			header.endsWith(
-				"SegmentModel,SegmentConfigID,SegmentConfigName,ConfigSelection,SegmentsVisited,SegmentTimeSeconds",
+				"SegmentConfigID,SegmentConfigName,ConfigSelection,SegmentsVisited,SegmentTimeSeconds",
 			),
 		).toBe(true);
 		// Segment treatment and logged usage travel with each learner row.
-		expect(result.data).toContain(",paragraph,cfg-paragraph,Segmentasi Paragraf,chosen,4,300");
+		expect(result.data).toContain(",cfg-paragraph,Segmentasi Paragraf,chosen,4,300");
 		// A legacy attempt without a recorded design is labelled, not dropped.
 		expect(result.data).toContain("Unrecorded (legacy)");
+		// Every row lines up with the header, including targeted non-starters.
+		const rows = Papa.parse<string[]>(result.data.trim(), { skipEmptyLines: true }).data;
+		const width = rows[0]?.length ?? 0;
+		expect(rows.every((row) => row.length === width)).toBe(true);
+		const carol = rows.find((row) => row[0] === "u3");
+		expect(carol?.[7]).toBe("not_started");
 	});
 
 	it("should export as JSON with all sections", () => {

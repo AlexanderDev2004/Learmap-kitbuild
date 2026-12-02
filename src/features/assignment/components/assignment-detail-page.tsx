@@ -50,7 +50,6 @@ export interface AssignmentDetailPageProps {
 		description: string | null;
 		goalMapId: string;
 		goalMapTitle: string | null;
-		segmentModel: "paragraph" | "depth-topic" | "both" | "none";
 		allowedConfigs: Array<{ id: string; name: string; segmentCount: number }>;
 		configPolicy: "pinned" | "student-choice";
 		allowFullMap: boolean;

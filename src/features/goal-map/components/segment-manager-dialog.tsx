@@ -31,8 +31,6 @@ import { GoalMapRpc } from "@/server/rpc/goal-map";
 
 import { activeSegmentConfigIdAtom } from "../lib/atoms";
 
-type SegmentType = "paragraph" | "depth-topic";
-
 interface FrameInfo {
 	id: string;
 	name: string;
@@ -188,7 +186,6 @@ export function SegmentManagerDialog({
 	const [editing, setEditing] = useState<{
 		id: string | null;
 		name: string;
-		type: SegmentType;
 		color: string;
 		nodeIds: string[];
 	} | null>(null);
@@ -205,12 +202,10 @@ export function SegmentManagerDialog({
 	const coveredConcepts = new Set(configSegments.flatMap((segment) => segment.nodeIds));
 
 	const openNew = () => {
-		// A new segment belongs to the configuration on screen, and follows that
-		// configuration's model when it is one of the legacy designs.
+		// A new segment belongs to the configuration on screen.
 		setEditing({
 			id: null,
 			name: `Segmen ${configSegments.length + 1}`,
-			type: activeConfig?.segmentType === "depth-topic" ? "depth-topic" : "paragraph",
 			color: SEGMENT_COLOR_PALETTE[configSegments.length % SEGMENT_COLOR_PALETTE.length],
 			nodeIds: [],
 		});
@@ -220,7 +215,6 @@ export function SegmentManagerDialog({
 		setEditing({
 			id: segment.id,
 			name: segment.name,
-			type: segment.type,
 			color: segment.color ?? SEGMENT_COLOR_PALETTE[0],
 			nodeIds: [...segment.nodeIds],
 		});
@@ -256,7 +250,6 @@ export function SegmentManagerDialog({
 			goalMapId,
 			id: editing.id ?? undefined,
 			name: editing.name.trim(),
-			type: editing.type,
 			configId: activeConfig.id,
 			orderIndex: editing.id
 				? (segments?.find((s) => s.id === editing.id)?.orderIndex ?? 0)
@@ -296,17 +289,11 @@ export function SegmentManagerDialog({
 		configSegments.map((segment) => segment.name.trim().toLowerCase()),
 	);
 
-	// Segmentation model for imported frames (thesis: Model 1 = paragraph,
-	// Model 2 = depth-topic). Chosen once and applied to every import so a
-	// batch of frames maps to a single treatment group.
-	const [importType, setImportType] = useState<SegmentType>("paragraph");
-
 	const importFrame = (frame: FrameInfo) => {
 		if (!activeConfig) return;
 		saveMutation.mutate({
 			goalMapId,
 			name: frame.name,
-			type: importType,
 			configId: activeConfig.id,
 			orderIndex: configSegments.length,
 			color: frame.color,
@@ -355,27 +342,6 @@ export function SegmentManagerDialog({
 								onChange={(e) => setEditing({ ...editing, name: e.target.value })}
 								placeholder="cth. Segmen 1 — Paragraf 1"
 							/>
-						</div>
-						<div className="space-y-1.5">
-							<label htmlFor="segmentation-type" className="text-sm font-medium">
-								Tipe segmentasi
-							</label>
-							<Select
-								value={editing.type}
-								onValueChange={(value) =>
-									setEditing({ ...editing, type: value as SegmentType })
-								}
-							>
-								<SelectTrigger id="segmentation-type">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="paragraph">Paragraf (manual)</SelectItem>
-									<SelectItem value="depth-topic">
-										Depth-Topic (kedalaman topik)
-									</SelectItem>
-								</SelectContent>
-							</Select>
 						</div>
 						<div className="space-y-1.5">
 							<span className="text-sm font-medium">Warna group</span>
@@ -604,11 +570,6 @@ export function SegmentManagerDialog({
 											<span className="text-sm font-medium">
 												{index + 1}. {segment.name}
 											</span>
-											<Badge variant="outline" className="shrink-0 text-xs">
-												{segment.type === "paragraph"
-													? "Paragraf"
-													: "Depth-Topic"}
-											</Badge>
 										</div>
 										<p className="text-muted-foreground mt-1 truncate text-xs">
 											{segment.nodeIds.length} konsep:{" "}
@@ -652,27 +613,6 @@ export function SegmentManagerDialog({
 									dijadikan segmen langsung: nama, warna, dan konsep di dalamnya
 									ikut otomatis.
 								</p>
-								<div className="flex items-center gap-2">
-									<span className="text-sm">Model segmentasi:</span>
-									<Select
-										value={importType}
-										onValueChange={(value) =>
-											setImportType(value as SegmentType)
-										}
-									>
-										<SelectTrigger className="h-8 w-56">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="paragraph">
-												Paragraf (Model 1)
-											</SelectItem>
-											<SelectItem value="depth-topic">
-												Depth-Topic (Model 2)
-											</SelectItem>
-										</SelectContent>
-									</Select>
-								</div>
 								<div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-2">
 									{frames.map((frame) => {
 										const imported = importedFrameNames.has(
@@ -735,10 +675,19 @@ export function SegmentManagerDialog({
 							</Button>
 							<Button
 								variant="secondary"
-								onClick={() =>
-									autoMutation.mutate({ goalMapId, configId: activeConfig?.id })
+								onClick={() => {
+									if (activeConfig) {
+										autoMutation.mutate({
+											goalMapId,
+											configId: activeConfig.id,
+										});
+									}
+								}}
+								disabled={
+									!activeConfig ||
+									autoMutation.isPending ||
+									conceptNodes.length === 0
 								}
-								disabled={autoMutation.isPending || conceptNodes.length === 0}
 								title="Membagi konsep otomatis berdasarkan kedalaman hierarki topik (dari konsep umum ke spesifik). Mengganti segmen di konfigurasi ini."
 							>
 								{autoMutation.isPending ? (

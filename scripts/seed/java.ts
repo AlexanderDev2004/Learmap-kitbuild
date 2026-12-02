@@ -9,10 +9,11 @@
  *   - ONE goal map, ONE kit, and BOTH segmentation models stored as segments:
  *       P1-P4 (type "paragraph")   — follows the reading structure
  *       D1-Dn (type "depth-topic") — computed from the goal-map hierarchy
- *   - THREE assignments over that single kit, differing only in segmentModel:
- *       Java 1 — "paragraph"   (Kelas A)
- *       Java 2 — "depth-topic" (Kelas B)
- *       Java 3 — "none"        (Kelas C, control: full map, no segment bar)
+ *   - THREE assignments over that single kit, differing only in the segment
+ *     configuration each one offers:
+ *       Java 1 — Segmentasi Paragraf (Kelas A, pinned)
+ *       Java 2 — Segmentasi Kedalaman (Kelas B, pinned)
+ *       Java 3 — Full only (Kelas C, control: full map, no segment bar)
  *     Every group gets the same kit nodes and colors, so the only treatment
  *     difference is the segmentation shown to the learner.
  *   - Each assignment targets its own cohort:
@@ -27,13 +28,12 @@
  * Run AFTER `db:seed` (idempotent):
  *   pnpm run db:seed:java
  */
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 
 import { computeDepthSegments } from "@/features/goal-map/lib/segmentation";
 import { Auth } from "@/lib/auth";
 import { RateLimiter } from "@/lib/rate-limiter";
-import { type SegmentModel, type SegmentType } from "@/lib/segment-model";
 import { randomString } from "@/lib/utils";
 import { Database, DatabaseLive } from "@/server/db/client";
 import {
@@ -44,6 +44,7 @@ import {
 	kits,
 	mapSegments,
 	questions,
+	segmentConfigs,
 	texts,
 	topics,
 } from "@/server/db/schema/app-schema";
@@ -63,34 +64,34 @@ const COHORT_KONTROL = "Java 3 Belajar Java - Kontrol";
 // Segmentation — the two thesis models over the SAME goal map.
 // ---------------------------------------------------------------------------
 
-type SegmentSeed = { name: string; type: SegmentType; color: string; nodeIds: string[] };
+type SegmentSeed = { name: string; configName: string; color: string; nodeIds: string[] };
 
 /** The three research arms; each maps to one cohort and one assignment. */
-type GroupKey = Extract<SegmentModel, "paragraph" | "depth-topic" | "none">;
+type GroupKey = "paragraph" | "depth-topic" | "none";
 
 /** Kelas A: segments follow the READING PARAGRAPH structure. */
 const PARAGRAPH_SEGMENTS: SegmentSeed[] = [
 	{
 		name: "P1 — Pengertian Java & JVM",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#dc2626",
 		nodeIds: ["java", "jvm"],
 	},
 	{
 		name: "P2 — Kompilasi & Eksekusi",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#d97706",
 		nodeIds: ["source-code", "compiler", "bytecode"],
 	},
 	{
 		name: "P3 — Struktur Program & OOP",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#0284c7",
 		nodeIds: ["class", "main-method", "method", "objek"],
 	},
 	{
 		name: "P4 — Variabel, Tipe Data & Library",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#16a34a",
 		nodeIds: ["variabel", "tipe-data", "output", "library"],
 	},
@@ -578,11 +579,39 @@ const program = Effect.gen(function* () {
 	const depthSegments: SegmentSeed[] = computeDepthSegments(material.nodes, material.edges).map(
 		(nodeIds, index) => ({
 			name: `D${index + 1} — Level ${index}${index === 0 ? " (Konsep Inti)" : ""}`,
-			type: "depth-topic",
+			configName: "Segmentasi Kedalaman",
 			color: DEPTH_LEVEL_COLORS[index % DEPTH_LEVEL_COLORS.length],
 			nodeIds,
 		}),
 	);
+
+	// Configurations are the only segmentation source of truth; create the two
+	// research arms before attaching their segments.
+	const configIdByName = new Map<string, string>();
+	for (const [index, name] of ["Segmentasi Paragraf", "Segmentasi Kedalaman"].entries()) {
+		const existingConfig = yield* db
+			.select({ id: segmentConfigs.id })
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.goalMapId, goalMapId),
+					eq(segmentConfigs.name, name),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		let configId = existingConfig[0]?.id;
+		if (!configId) {
+			configId = randomString();
+			yield* db.insert(segmentConfigs).values({
+				id: configId,
+				goalMapId,
+				name,
+				orderIndex: index,
+			});
+		}
+		configIdByName.set(name, configId);
+	}
 
 	const existingSegments = yield* db
 		.select()
@@ -590,10 +619,12 @@ const program = Effect.gen(function* () {
 		.where(eq(mapSegments.goalMapId, goalMapId));
 	for (const [index, seg] of [...PARAGRAPH_SEGMENTS, ...depthSegments].entries()) {
 		const match = existingSegments.find((row) => row.name === seg.name);
+		const configId = configIdByName.get(seg.configName);
+		if (!configId) throw new Error(`Missing segment configuration: ${seg.configName}`);
 		const values = {
 			goalMapId,
+			configId,
 			name: seg.name,
-			type: seg.type,
 			orderIndex: index,
 			color: seg.color,
 			nodeIds: seg.nodeIds,
@@ -715,6 +746,16 @@ const program = Effect.gen(function* () {
 			.from(assignments)
 			.where(eq(assignments.title, def.title))
 			.limit(1);
+		const configName =
+			def.key === "paragraph"
+				? "Segmentasi Paragraf"
+				: def.key === "depth-topic"
+					? "Segmentasi Kedalaman"
+					: null;
+		const offeredConfigId = configName ? configIdByName.get(configName) : undefined;
+		if (configName && !offeredConfigId) {
+			throw new Error(`Missing segment configuration: ${configName}`);
+		}
 		const assignmentValues = {
 			goalMapId,
 			kitId,
@@ -728,7 +769,9 @@ const program = Effect.gen(function* () {
 			postTestFormId,
 			delayedPostTestFormId: delayedTestFormId,
 			questionnaireFormId,
-			segmentModel: def.key,
+			allowedConfigIds: offeredConfigId ? [offeredConfigId] : [],
+			configPolicy: "pinned" as const,
+			allowFullMap: def.key === "none",
 			createdBy: teacherId,
 		};
 		let assignmentId: string;
@@ -752,7 +795,7 @@ const program = Effect.gen(function* () {
 			cohortId: cohortIds[def.key],
 			userId: null,
 		});
-		yield* Effect.log(`  Assignment ready: ${def.title} (segmentModel=${def.key})`);
+		yield* Effect.log(`  Assignment ready: ${def.title} (${configName ?? "Full only"})`);
 	}
 
 	yield* Effect.log("--- Seed Pemrograman Java selesai ---");

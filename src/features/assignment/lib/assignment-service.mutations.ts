@@ -2,7 +2,6 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { GoalMapNotFoundError } from "@/lib/errors";
-import type { SegmentModel } from "@/lib/segment-model";
 import { randomString, safeParseJson } from "@/lib/utils";
 import { Database } from "@/server/db/client";
 import {
@@ -11,7 +10,6 @@ import {
 	forms,
 	goalMaps,
 	kits,
-	mapSegments,
 	segmentConfigs,
 } from "@/server/db/schema/app-schema";
 
@@ -24,11 +22,8 @@ import {
 	type ConfigPolicy,
 	CreateAssignmentInput,
 	DeleteAssignmentInput,
-	type OfferedConfig,
 	UpdateAssignmentFormsInput,
 	UpdateAssignmentTargetsInput,
-	legacySegmentModelForConfigs,
-	offerFromLegacyModel,
 	validateAssignmentOffer,
 } from "./assignment-service.shared";
 
@@ -38,57 +33,23 @@ export const createAssignment = Effect.fn("createAssignment")(function* (
 ) {
 	const db = yield* Database;
 
-	// Resolve what this assignment offers. New forms send configurations
-	// directly; older callers send only the legacy model, translated here the
-	// same way the migration translated existing rows.
 	const configRows = yield* db
 		.select({ id: segmentConfigs.id })
 		.from(segmentConfigs)
 		.where(and(eq(segmentConfigs.goalMapId, data.goalMapId), isNull(segmentConfigs.deletedAt)))
 		.orderBy(asc(segmentConfigs.orderIndex), asc(segmentConfigs.createdAt));
-	const typeRows = yield* db
-		.select({ configId: mapSegments.configId, type: mapSegments.type })
-		.from(mapSegments)
-		.where(and(eq(mapSegments.goalMapId, data.goalMapId), isNull(mapSegments.deletedAt)));
-	const offeredConfigs: OfferedConfig[] = configRows.map((config) => ({
-		id: config.id,
-		segmentType: typeRows.find((row) => row.configId === config.id)?.type ?? null,
-	}));
+	const offeredConfigIds = configRows.map((config) => config.id);
 
-	const usesConfigFields =
-		data.allowedConfigIds !== undefined ||
-		data.configPolicy !== undefined ||
-		data.allowFullMap !== undefined;
+	const configIds = Array.from(new Set(data.allowedConfigIds));
+	const configPolicy: ConfigPolicy = data.configPolicy;
+	const allowFullMap = data.allowFullMap;
 
-	let configIds: string[];
-	let configPolicy: ConfigPolicy;
-	let allowFullMap: boolean;
-	let segmentModel: SegmentModel;
-
-	if (usesConfigFields) {
-		configIds = Array.from(new Set(data.allowedConfigIds ?? []));
-		configPolicy = data.configPolicy ?? "pinned";
-		allowFullMap = data.allowFullMap ?? true;
-
-		const invalidOffer = validateAssignmentOffer(
-			{ configIds, policy: configPolicy, allowFullMap },
-			offeredConfigs,
-		);
-		if (invalidOffer) {
-			return yield* new AssignmentSegmentationError({ message: invalidOffer });
-		}
-
-		segmentModel = legacySegmentModelForConfigs(
-			offeredConfigs.filter((config) => configIds.includes(config.id)),
-			allowFullMap,
-		);
-	} else {
-		const model = data.segmentModel ?? "both";
-		const offer = offerFromLegacyModel(model, offeredConfigs);
-		configIds = offer.configIds;
-		configPolicy = offer.policy;
-		allowFullMap = offer.allowFullMap;
-		segmentModel = model;
+	const invalidOffer = validateAssignmentOffer(
+		{ configIds, policy: configPolicy, allowFullMap },
+		offeredConfigIds,
+	);
+	if (invalidOffer) {
+		return yield* new AssignmentSegmentationError({ message: invalidOffer });
 	}
 
 	const kitRows = yield* db
@@ -158,7 +119,6 @@ export const createAssignment = Effect.fn("createAssignment")(function* (
 		delayedPostTestFormId: data.delayedPostTestFormId,
 		questionnaireFormId: data.questionnaireFormId ?? null,
 		delayedPostTestDelayDays: data.delayedPostTestDelayDays,
-		segmentModel,
 		allowedConfigIds: configIds,
 		configPolicy,
 		allowFullMap,

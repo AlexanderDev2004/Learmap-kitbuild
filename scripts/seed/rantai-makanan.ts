@@ -5,10 +5,10 @@
  * Creates:
  *   - Reading text (4 paragraphs) + goal map (13 concepts, 14 propositions)
  *   - ONE kit over that goal map
- *   - EIGHT segments on the goal map, both thesis models side by side, each
+ *   - EIGHT segments on the goal map, grouped into two configurations, each
  *     with a pre-modeled frame (frame_bounds) computed from node positions:
- *       P1-P4  (type "paragraph")   - reading-paragraph structure
- *       D1-D4  (type "depth-topic") - BFS depth levels from the root,
+ *       P1-P4 in "Segmentasi Paragraf"  - reading-paragraph structure
+ *       D1-D4 in "Segmentasi Kedalaman" - BFS depth levels from the root,
  *             mirroring the app's auto Depth-Topic segmentation
  *   - Forms: Pre-Test / Post-Test / Delayed Test (5 MCQ each) +
  *     perception questionnaire (7 Likert + 1 open) + TAM questionnaire (6 Likert)
@@ -33,6 +33,7 @@ import {
 	kits,
 	mapSegments,
 	questions,
+	segmentConfigs,
 	texts,
 	topics,
 } from "@/server/db/schema/app-schema";
@@ -243,49 +244,49 @@ const EDGES = [
 // Depth-Topic segmentation (BFS shortest distance from the root).
 const SEGMENTS: Array<{
 	name: string;
-	type: "paragraph" | "depth-topic";
+	configName: string;
 	color: string;
 	nodeIds: string[];
 }> = [
 	{
 		name: "P1 - Pengertian & Produsen",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#dc2626",
 		nodeIds: ["rantai-makanan", "produsen", "tumbuhan", "fotosintesis"],
 	},
 	{
 		name: "P2 - Konsumen Tingkat I & II",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#d97706",
 		nodeIds: ["konsumen", "konsumen-1", "konsumen-2"],
 	},
 	{
 		name: "P3 - Predator Puncak & Omnivora",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#16a34a",
 		nodeIds: ["konsumen-3", "omnivora"],
 	},
 	{
 		name: "P4 - Pengurai & Aliran Energi",
-		type: "paragraph",
+		configName: "Segmentasi Paragraf",
 		color: "#0d9488",
 		nodeIds: ["pengurai", "bakteri-jamur", "aliran-energi", "jaring-makanan"],
 	},
 	{
 		name: "D1 - Level 0 (Konsep Inti)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#2563eb",
 		nodeIds: ["rantai-makanan"],
 	},
 	{
 		name: "D2 - Level 1 (Komponen Utama)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#0891b2",
 		nodeIds: ["produsen", "konsumen", "pengurai", "aliran-energi"],
 	},
 	{
 		name: "D3 - Level 2 (Konsep Rincian)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#9333ea",
 		nodeIds: [
 			"tumbuhan",
@@ -299,7 +300,7 @@ const SEGMENTS: Array<{
 	},
 	{
 		name: "D4 - Level 3 (Paling Spesifik)",
-		type: "depth-topic",
+		configName: "Segmentasi Kedalaman",
 		color: "#db2777",
 		nodeIds: ["fotosintesis"],
 	},
@@ -577,17 +578,45 @@ const program = Effect.gen(function* () {
 		yield* Effect.log("  Created goal map: Rantai Makanan");
 	}
 
-	// 5. Segments - BOTH models with pre-modeled frames ---------------------------
+	// 5. Segments - configurations are the only source of truth ----------------
+	const configIdByName = new Map<string, string>();
+	for (const [index, name] of ["Segmentasi Paragraf", "Segmentasi Kedalaman"].entries()) {
+		const existingConfig = yield* db
+			.select({ id: segmentConfigs.id })
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.goalMapId, goalMapId),
+					eq(segmentConfigs.name, name),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		let configId = existingConfig[0]?.id;
+		if (!configId) {
+			configId = randomString();
+			yield* db.insert(segmentConfigs).values({
+				id: configId,
+				goalMapId,
+				name,
+				orderIndex: index,
+			});
+		}
+		configIdByName.set(name, configId);
+	}
+
 	for (const [index, seg] of SEGMENTS.entries()) {
 		const existingSeg = yield* db
 			.select()
 			.from(mapSegments)
 			.where(and(eq(mapSegments.goalMapId, goalMapId), eq(mapSegments.name, seg.name)))
 			.limit(1);
+		const configId = configIdByName.get(seg.configName);
+		if (!configId) throw new Error(`Missing segment configuration: ${seg.configName}`);
 		const values = {
 			goalMapId,
+			configId,
 			name: seg.name,
-			type: seg.type,
 			orderIndex: index,
 			color: seg.color,
 			nodeIds: seg.nodeIds,
@@ -699,6 +728,12 @@ const program = Effect.gen(function* () {
 		delayedPostTestDelayDays: 7,
 		tamFormId,
 		questionnaireFormId,
+		allowedConfigIds: [
+			configIdByName.get("Segmentasi Paragraf") as string,
+			configIdByName.get("Segmentasi Kedalaman") as string,
+		],
+		configPolicy: "student-choice" as const,
+		allowFullMap: false,
 		createdBy: teacherId,
 	};
 	let assignmentId: string;
