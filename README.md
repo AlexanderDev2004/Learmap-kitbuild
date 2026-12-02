@@ -366,6 +366,12 @@ npx wrangler secret put BETTER_AUTH_SECRET   # random string min. 32 karakter
 
 ### 4. Push Schema ke Turso lalu Deploy
 
+> Untuk database production yang **sudah berisi data**, jangan jalankan
+> `drizzle-kit push` untuk perubahan segmentasi. Push akan menghapus
+> `map_segments.type` sebelum backfill. Ikuti
+> [docs/production-segmentation-migration.md](docs/production-segmentation-migration.md):
+> `backup → audit → expand → verify → deploy → contract`.
+
 ```bash
 # Push schema Drizzle ke database Turso production
 $env:DATABASE_MODE='remote'
