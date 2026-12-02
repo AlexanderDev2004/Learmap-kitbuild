@@ -906,6 +906,9 @@ export function GoalMapEditor() {
 				materialText: materialText || undefined,
 				materialImages: materialImages.length > 0 ? materialImages : undefined,
 				publish: !isCreatingNewMap && !!kitStatus?.exists,
+				// Save As: the new map starts with the source's configurations and
+				// segments, so it can be assigned without rebuilding its designs.
+				copySegmentsFrom: newGoalMapId ? goalMapId : undefined,
 			};
 
 			saveGoalMapMutation.mutate(saveParams, {

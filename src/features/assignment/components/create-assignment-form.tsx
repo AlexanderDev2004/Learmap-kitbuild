@@ -7,20 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { parseDateInput } from "@/lib/date-utils";
-import { SEGMENT_MODEL_LABELS, SEGMENT_MODELS, type SegmentModel } from "@/lib/segment-model";
 import { assignmentWizardMachine } from "@/machines/assignment-wizard.machine";
 import { AssignmentRpc } from "@/server/rpc/assignment";
 import { FormRpc } from "@/server/rpc/form";
+import { GoalMapRpc } from "@/server/rpc/goal-map";
 
 import { FormSelect } from "./form-select";
 
@@ -60,6 +53,12 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 	const step = ctx.currentStep;
 	const isSubmitting = snapshot.matches("submitting");
 
+	// Configurations of the selected Goal Map; the assignment offers these.
+	const { data: configs } = useRpcQuery({
+		...GoalMapRpc.listSegmentConfigs({ goalMapId: ctx.config.goalMapId }),
+		enabled: ctx.config.goalMapId.length > 0,
+	});
+
 	const createMutation = useRpcMutation(AssignmentRpc.createAssignment(), {
 		operation: "create assignment",
 		showSuccess: true,
@@ -88,7 +87,9 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 				cohortIds: ctx.assignment.selectedCohorts,
 				description: ctx.basic.description.trim() || undefined,
 				goalMapId: ctx.config.goalMapId,
-				segmentModel: ctx.config.segmentModel as SegmentModel,
+				allowedConfigIds: ctx.config.allowedConfigIds,
+				configPolicy: ctx.config.configPolicy,
+				allowFullMap: ctx.config.allowFullMap,
 				layout: "random",
 				startDate: parseDateInput(ctx.config.startDate) ?? Date.now(),
 				endDate: parseDateInput(ctx.config.endDate),
@@ -178,29 +179,130 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 							searchPlaceholder="Search goal maps..."
 						/>
 					</div>
-					<div className="space-y-2">
-						<Label htmlFor="segmentModel">Segmentation Model *</Label>
-						<Select
-							value={ctx.config.segmentModel}
-							onValueChange={(v) =>
-								send({ type: "SET_CONFIG", field: "segmentModel", value: v })
-							}
-						>
-							<SelectTrigger id="segmentModel" className="w-full">
-								<SelectValue placeholder="Select a segmentation model" />
-							</SelectTrigger>
-							<SelectContent>
-								{SEGMENT_MODELS.map((model) => (
-									<SelectItem key={model} value={model}>
-										{SEGMENT_MODEL_LABELS[model]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-						<p className="text-xs text-muted-foreground">
-							Segments shown to this assignment&apos;s learners. Choose &quot;Tanpa
-							segmentasi&quot; for the control group.
-						</p>
+					<div className="space-y-3">
+						<Label>Konfigurasi segmentasi *</Label>
+						{ctx.config.goalMapId.length === 0 ? (
+							<p className="text-sm text-muted-foreground">
+								Pilih Goal Map dulu untuk melihat konfigurasi segmentasinya.
+							</p>
+						) : (
+							<>
+								<div className="max-h-44 space-y-2 overflow-y-auto rounded-lg border p-3">
+									{(configs ?? []).length === 0 ? (
+										<p className="text-sm text-muted-foreground">
+											Goal Map ini belum punya konfigurasi segmentasi.
+										</p>
+									) : (
+										(configs ?? []).map((config) => {
+											const checked = ctx.config.allowedConfigIds.includes(
+												config.id,
+											);
+											return (
+												<label
+													key={config.id}
+													className="flex cursor-pointer items-start gap-2"
+												>
+													<input
+														type={
+															ctx.config.configPolicy === "pinned"
+																? "radio"
+																: "checkbox"
+														}
+														name="allowed-config"
+														checked={checked}
+														onChange={() =>
+															send({
+																type: "TOGGLE_CONFIG",
+																configId: config.id,
+															})
+														}
+														className="mt-0.5 rounded"
+													/>
+													<span className="min-w-0">
+														<span className="text-sm">
+															{config.name}
+														</span>
+														<span className="text-muted-foreground text-xs">
+															{" "}
+															({config.segmentCount} segmen)
+														</span>
+														{config.usedByAssignments.length > 0 && (
+															<span className="block text-xs text-amber-700">
+																Dipakai tugas:{" "}
+																{config.usedByAssignments.join(
+																	", ",
+																)}
+															</span>
+														)}
+													</span>
+												</label>
+											);
+										})
+									)}
+								</div>
+								<label className="flex items-center gap-2 text-sm">
+									<input
+										type="checkbox"
+										checked={ctx.config.allowFullMap}
+										onChange={(e) =>
+											send({
+												type: "SET_ALLOW_FULL",
+												allowFullMap: e.target.checked,
+											})
+										}
+										className="rounded"
+									/>
+									Sediakan <strong>Full Kit-Build</strong> (tanpa segmentasi)
+								</label>
+								<div className="space-y-1">
+									<Label>Penentuan konfigurasi</Label>
+									<div className="flex flex-wrap gap-4 text-sm">
+										<label className="flex items-center gap-2">
+											<input
+												type="radio"
+												name="config-policy"
+												checked={ctx.config.configPolicy === "pinned"}
+												onChange={() =>
+													send({
+														type: "SET_CONFIG_POLICY",
+														policy: "pinned",
+													})
+												}
+											/>
+											Dipilih guru (pinned)
+										</label>
+										<label className="flex items-center gap-2">
+											<input
+												type="radio"
+												name="config-policy"
+												checked={
+													ctx.config.configPolicy === "student-choice"
+												}
+												onChange={() =>
+													send({
+														type: "SET_CONFIG_POLICY",
+														policy: "student-choice",
+													})
+												}
+											/>
+											Siswa memilih
+										</label>
+									</div>
+									<p className="text-xs text-muted-foreground">
+										{ctx.config.configPolicy === "pinned"
+											? "Siswa langsung masuk ke konfigurasi yang dipilih guru."
+											: "Setelah pre-test, siswa memilih salah satu konfigurasi yang ditawarkan."}
+									</p>
+								</div>
+								{ctx.config.allowedConfigIds.length === 0 &&
+									!ctx.config.allowFullMap && (
+										<p className="text-xs text-warning">
+											Pilih minimal satu konfigurasi atau aktifkan Full
+											Kit-Build.
+										</p>
+									)}
+							</>
+						)}
 					</div>
 					<div className="grid grid-cols-2 gap-4">
 						<div className="space-y-2">

@@ -9,6 +9,8 @@ import {
 	forms,
 	goalMaps,
 	learnerMaps,
+	mapSegments,
+	segmentConfigs,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, cohorts, user } from "@/server/db/schema/auth-schema";
 
@@ -374,6 +376,9 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 			questionnaireFormId: assignments.questionnaireFormId,
 			delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
 			segmentModel: assignments.segmentModel,
+			allowedConfigIds: assignments.allowedConfigIds,
+			configPolicy: assignments.configPolicy,
+			allowFullMap: assignments.allowFullMap,
 			createdBy: assignments.createdBy,
 			createdAt: assignments.createdAt,
 			updatedAt: assignments.updatedAt,
@@ -389,6 +394,48 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 	}
 
 	const assignment = rows[0];
+
+	// The offered configurations as the detail page shows them: the ids stored
+	// on the assignment, in the order the teacher picked them.
+	const allowedConfigIds = Array.isArray(assignment.allowedConfigIds)
+		? assignment.allowedConfigIds.filter((id): id is string => typeof id === "string")
+		: [];
+	const allowedConfigRows =
+		allowedConfigIds.length > 0
+			? yield* db
+					.select({ id: segmentConfigs.id, name: segmentConfigs.name })
+					.from(segmentConfigs)
+					.where(
+						and(
+							inArray(segmentConfigs.id, allowedConfigIds),
+							isNull(segmentConfigs.deletedAt),
+						),
+					)
+			: [];
+	const segmentConfigRows =
+		allowedConfigIds.length > 0
+			? yield* db
+					.select({ configId: mapSegments.configId })
+					.from(mapSegments)
+					.where(
+						and(
+							inArray(mapSegments.configId, allowedConfigIds),
+							isNull(mapSegments.deletedAt),
+						),
+					)
+			: [];
+	const allowedConfigs = allowedConfigIds.flatMap((id) => {
+		const config = allowedConfigRows.find((row) => row.id === id);
+		return config
+			? [
+					{
+						id: config.id,
+						name: config.name,
+						segmentCount: segmentConfigRows.filter((row) => row.configId === id).length,
+					},
+				]
+			: [];
+	});
 
 	const formIds = [
 		assignment.preTestFormId,
@@ -577,6 +624,7 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 
 	return {
 		...assignment,
+		allowedConfigs,
 		preTestForm: assignment.preTestFormId
 			? (formMap.get(assignment.preTestFormId) ?? null)
 			: null,

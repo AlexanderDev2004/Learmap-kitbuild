@@ -15,6 +15,7 @@ import {
 	SaveGoalMapInput,
 	UpdateMaterialInput,
 } from "./goal-map-service.shared";
+import { copyGoalMapSegments } from "./map-segment-service";
 
 export const saveGoalMap = Effect.fn("saveGoalMap")(function* (
 	userId: string,
@@ -26,6 +27,9 @@ export const saveGoalMap = Effect.fn("saveGoalMap")(function* (
 	// Admins may manage every goal map; ownership is preserved when they edit
 	// someone else's map (ownerId below).
 	let ownerId = userId;
+	// Save As creates a map under a fresh id; only then may segments be copied,
+	// so an ordinary save can never duplicate another map's designs.
+	let targetExists = false;
 	if (data.goalMapId !== NEW_GOAL_MAP_ID) {
 		const goalMap = yield* Effect.tryPromise(() =>
 			db
@@ -34,10 +38,39 @@ export const saveGoalMap = Effect.fn("saveGoalMap")(function* (
 				.where(and(eq(goalMaps.id, data.goalMapId), isNull(goalMaps.deletedAt)))
 				.get(),
 		);
-		if (goalMap?.teacherId) ownerId = goalMap.teacherId;
+		if (goalMap?.teacherId) {
+			ownerId = goalMap.teacherId;
+			targetExists = true;
+		}
 		if (goalMap && goalMap.teacherId && goalMap.teacherId !== userId && !options.isAdmin) {
 			return yield* new GoalMapAccessDeniedError({
 				goalMapId: data.goalMapId,
+				userId,
+			});
+		}
+	}
+
+	// Check the source before the copy's target exists, so a missing or foreign
+	// map fails cleanly instead of leaving a new map behind without segments.
+	if (data.copySegmentsFrom) {
+		const source = yield* Effect.tryPromise(() =>
+			db
+				.select({ teacherId: goalMaps.teacherId })
+				.from(goalMaps)
+				.where(
+					and(
+						eq(goalMaps.id, data.copySegmentsFrom as string),
+						isNull(goalMaps.deletedAt),
+					),
+				)
+				.get(),
+		);
+		if (!source) {
+			return yield* new GoalMapNotFoundError({ goalMapId: data.copySegmentsFrom });
+		}
+		if (source.teacherId !== userId && !options.isAdmin) {
+			return yield* new GoalMapAccessDeniedError({
+				goalMapId: data.copySegmentsFrom,
 				userId,
 			});
 		}
@@ -112,6 +145,12 @@ export const saveGoalMap = Effect.fn("saveGoalMap")(function* (
 			target: goalMaps.id,
 			set: payload,
 		});
+
+	// Save As: the copy owns its configurations and segments, so editing one map
+	// never reaches into the other.
+	if (!targetExists && data.copySegmentsFrom) {
+		yield* copyGoalMapSegments(data.copySegmentsFrom, data.goalMapId);
+	}
 
 	if (data.publish || data.goalMapId !== NEW_GOAL_MAP_ID) {
 		const kitRows = yield* db

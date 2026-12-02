@@ -22,10 +22,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import {
-	LEGACY_CONFIG_NAMES,
-	SEGMENT_COLOR_PALETTE,
-} from "@/features/goal-map/lib/map-segment-service";
+import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
 import type { Node } from "@/features/learner-map/lib/comparator";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { toast } from "@/lib/error-toast";
@@ -213,10 +210,7 @@ export function SegmentManagerDialog({
 		setEditing({
 			id: null,
 			name: `Segmen ${configSegments.length + 1}`,
-			type:
-				activeConfig?.name === LEGACY_CONFIG_NAMES["depth-topic"]
-					? "depth-topic"
-					: "paragraph",
+			type: activeConfig?.segmentType === "depth-topic" ? "depth-topic" : "paragraph",
 			color: SEGMENT_COLOR_PALETTE[configSegments.length % SEGMENT_COLOR_PALETTE.length],
 			nodeIds: [],
 		});
@@ -320,6 +314,19 @@ export function SegmentManagerDialog({
 		});
 	};
 
+	// A configuration an assignment offers is live: changing it changes that
+	// task for its learners, so the dialog points at duplication instead.
+	const usageWarning =
+		activeConfig && activeConfig.usedByAssignments.length > 0 ? (
+			<div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+				<span className="font-medium">
+					Dipakai oleh tugas: {activeConfig.usedByAssignments.join(", ")}.
+				</span>{" "}
+				Mengubah konfigurasi ini ikut mengubah tugas tersebut — duplikat konfigurasi kalau
+				mau mengubah tanpa memengaruhi tugas.
+			</div>
+		) : null;
+
 	return (
 		<Dialog open={isOpen} onOpenChange={onOpenChange}>
 			<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
@@ -337,6 +344,7 @@ export function SegmentManagerDialog({
 					</div>
 				) : editing ? (
 					<div className="space-y-4">
+						{usageWarning}
 						<div className="space-y-1.5">
 							<label className="text-sm font-medium" htmlFor="segment-name">
 								Nama segmen
@@ -455,6 +463,7 @@ export function SegmentManagerDialog({
 					</div>
 				) : (
 					<div className="space-y-4">
+						{usageWarning}
 						<div className="space-y-1.5">
 							<span className="text-sm font-medium">Konfigurasi segmentasi</span>
 							<div className="flex items-center gap-1">

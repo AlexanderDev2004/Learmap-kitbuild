@@ -202,4 +202,57 @@ describe("assignmentWizardMachine", () => {
 		expect(s.context.currentStep).toBe(0);
 		expect(s.context.basic.title).toBe("");
 	});
+
+	it("keeps a single configuration while the teacher pins it", () => {
+		const actor = createActor(assignmentWizardMachine).start();
+		actor.send({ type: "SET_BASIC", field: "title", value: "x" });
+		actor.send({ type: "NEXT" });
+		actor.send({ type: "SET_CONFIG", field: "goalMapId", value: "gm-1" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-1" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-2" });
+		expect(actor.getSnapshot().context.config.allowedConfigIds).toEqual(["cfg-2"]);
+	});
+
+	it("keeps every selected configuration when the student chooses", () => {
+		const actor = createActor(assignmentWizardMachine).start();
+		actor.send({ type: "SET_BASIC", field: "title", value: "x" });
+		actor.send({ type: "NEXT" });
+		actor.send({ type: "SET_CONFIG", field: "goalMapId", value: "gm-1" });
+		actor.send({ type: "SET_CONFIG_POLICY", policy: "student-choice" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-1" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-2" });
+		expect(actor.getSnapshot().context.config.allowedConfigIds).toEqual(["cfg-1", "cfg-2"]);
+	});
+
+	it("drops the extra configurations when the teacher pins again", () => {
+		const actor = createActor(assignmentWizardMachine).start();
+		actor.send({ type: "SET_BASIC", field: "title", value: "x" });
+		actor.send({ type: "NEXT" });
+		actor.send({ type: "SET_CONFIG", field: "goalMapId", value: "gm-1" });
+		actor.send({ type: "SET_CONFIG_POLICY", policy: "student-choice" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-1" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-2" });
+		actor.send({ type: "SET_CONFIG_POLICY", policy: "pinned" });
+		expect(actor.getSnapshot().context.config.allowedConfigIds).toEqual(["cfg-1"]);
+	});
+
+	it("does not advance without a configuration or Full", () => {
+		const actor = createActor(assignmentWizardMachine).start();
+		actor.send({ type: "SET_BASIC", field: "title", value: "x" });
+		actor.send({ type: "NEXT" });
+		actor.send({ type: "SET_CONFIG", field: "goalMapId", value: "gm-1" });
+		actor.send({ type: "SET_ALLOW_FULL", allowFullMap: false });
+		actor.send({ type: "NEXT" });
+		expect(actor.getSnapshot().value).toBe("config");
+	});
+
+	it("clears the chosen configurations when the goal map changes", () => {
+		const actor = createActor(assignmentWizardMachine).start();
+		actor.send({ type: "SET_BASIC", field: "title", value: "x" });
+		actor.send({ type: "NEXT" });
+		actor.send({ type: "SET_CONFIG", field: "goalMapId", value: "gm-1" });
+		actor.send({ type: "TOGGLE_CONFIG", configId: "cfg-1" });
+		actor.send({ type: "SET_CONFIG", field: "goalMapId", value: "gm-2" });
+		expect(actor.getSnapshot().context.config.allowedConfigIds).toEqual([]);
+	});
 });

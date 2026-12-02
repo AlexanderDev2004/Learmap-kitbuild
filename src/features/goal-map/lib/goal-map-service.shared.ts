@@ -96,6 +96,9 @@ export const SaveGoalMapInput = Schema.Struct({
 		nullable: true,
 	}),
 	publish: Schema.optionalWith(Schema.Boolean, { default: () => false }),
+	// Save As: when this save creates a new map, copy the configurations and
+	// segments of this source map into it. Ignored on updates.
+	copySegmentsFrom: Schema.optionalWith(NonEmpty("Source goal map ID"), { nullable: true }),
 });
 
 export type SaveGoalMapInput = typeof SaveGoalMapInput.Type;

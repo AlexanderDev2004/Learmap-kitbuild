@@ -44,6 +44,8 @@ export const createAssignmentRpc = createServerFn({ method: "POST" })
 				Effect.tapError(logRpcError("createAssignment")),
 				Effect.catchTags({
 					GoalMapNotFoundError: () => Rpc.notFound("Goal map"),
+					AssignmentSegmentationError: (e: { message: string }) =>
+						Rpc.err(e.message, "VALIDATION"),
 				}),
 				Effect.catchAll(logAndReturnError("createAssignment")),
 				Effect.catchAllDefect(logAndReturnDefect("createAssignment")),

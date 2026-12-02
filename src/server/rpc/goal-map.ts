@@ -270,6 +270,11 @@ export const deleteSegmentConfigRpc = createServerFn({ method: "POST" })
 				Effect.tapError(logRpcError("deleteSegmentConfig")),
 				Effect.catchTags({
 					SegmentConfigNotFoundError: () => Rpc.notFound("Segment configuration"),
+					SegmentConfigInUseError: (e: { assignmentTitles: readonly string[] }) =>
+						Rpc.err(
+							`Konfigurasi ini dipakai oleh tugas "${e.assignmentTitles.join('", "')}". Duplikat konfigurasi kalau mau mengubahnya.`,
+							"CONFLICT",
+						),
 				}),
 				Effect.catchAll(logAndReturnError("deleteSegmentConfig")),
 				Effect.catchAllDefect(logAndReturnDefect("deleteSegmentConfig")),

@@ -1,11 +1,11 @@
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
 import { computeDepthSegments } from "@/features/goal-map/lib/segmentation";
 import { GoalMapNotFoundError } from "@/lib/errors";
 import { NonEmpty } from "@/lib/validation-schemas";
 import { Database } from "@/server/db/client";
-import { goalMaps, mapSegments, segmentConfigs } from "@/server/db/schema/app-schema";
+import { assignments, goalMaps, mapSegments, segmentConfigs } from "@/server/db/schema/app-schema";
 
 export const ListSegmentsInput = Schema.Struct({
 	goalMapId: NonEmpty("Goal map ID"),
@@ -95,7 +95,18 @@ export type SegmentConfigOutput = {
 	goalMapId: string;
 	name: string;
 	orderIndex: number;
+	/** Legacy model its segments carry, used to keep old assignment filters working. */
+	segmentType: "paragraph" | "depth-topic" | null;
+	segmentCount: number;
+	/** Titles of assignments that offer this configuration. */
+	usedByAssignments: string[];
 };
+
+/** A live assignment offers this configuration, so removing it would break the task. */
+export class SegmentConfigInUseError extends Data.TaggedError("SegmentConfigInUseError")<{
+	configId: string;
+	assignmentTitles: readonly string[];
+}> {}
 
 /**
  * Names used when the two legacy segmentation models are promoted to real
@@ -134,45 +145,55 @@ const ensureSegmentConfig = (goalMapId: string, name: string, orderIndex: number
 	});
 
 /**
+ * Attach segments made before configurations existed (legacy seeds, or a
+ * database restored without the backfill) to the configuration of their model.
+ */
+const adoptOrphanSegments = (goalMapId: string) =>
+	Effect.gen(function* () {
+		const db = yield* Database;
+
+		const orphanTypes = yield* db
+			.select({ type: mapSegments.type })
+			.from(mapSegments)
+			.where(
+				and(
+					eq(mapSegments.goalMapId, goalMapId),
+					isNull(mapSegments.configId),
+					isNull(mapSegments.deletedAt),
+				),
+			)
+			.groupBy(mapSegments.type);
+
+		for (const orphan of orphanTypes) {
+			const config = yield* ensureSegmentConfig(
+				goalMapId,
+				LEGACY_CONFIG_NAMES[orphan.type],
+				orphan.type === "depth-topic" ? 1 : 0,
+			);
+			yield* db
+				.update(mapSegments)
+				.set({ configId: config.id })
+				.where(
+					and(
+						eq(mapSegments.goalMapId, goalMapId),
+						isNull(mapSegments.configId),
+						eq(mapSegments.type, orphan.type),
+					),
+				);
+		}
+	});
+
+/**
  * Configurations of a Goal Map, ordered. Segments made before configurations
- * existed (legacy seeds, or a database restored without the backfill) are
- * adopted into their model's configuration first, so the dialog always shows a
- * complete picture.
+ * existed are adopted first, so the dialog always shows a complete picture. A
+ * map that never had segments gets one empty configuration to start from.
  */
 export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
 	input: ListSegmentsInput,
 ) {
 	const db = yield* Database;
 
-	const orphanTypes = yield* db
-		.select({ type: mapSegments.type })
-		.from(mapSegments)
-		.where(
-			and(
-				eq(mapSegments.goalMapId, input.goalMapId),
-				isNull(mapSegments.configId),
-				isNull(mapSegments.deletedAt),
-			),
-		)
-		.groupBy(mapSegments.type);
-
-	for (const orphan of orphanTypes) {
-		const config = yield* ensureSegmentConfig(
-			input.goalMapId,
-			LEGACY_CONFIG_NAMES[orphan.type],
-			orphan.type === "depth-topic" ? 1 : 0,
-		);
-		yield* db
-			.update(mapSegments)
-			.set({ configId: config.id })
-			.where(
-				and(
-					eq(mapSegments.goalMapId, input.goalMapId),
-					isNull(mapSegments.configId),
-					eq(mapSegments.type, orphan.type),
-				),
-			);
-	}
+	yield* adoptOrphanSegments(input.goalMapId);
 
 	let configs = yield* db
 		.select()
@@ -185,14 +206,36 @@ export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
 		configs = [created];
 	}
 
-	return configs.map(
-		(row): SegmentConfigOutput => ({
+	// One pass over the map's segments gives each configuration its legacy model
+	// and size; the first segment's type is what the old model filter selects.
+	const segmentRows = yield* db
+		.select({ configId: mapSegments.configId, type: mapSegments.type })
+		.from(mapSegments)
+		.where(and(eq(mapSegments.goalMapId, input.goalMapId), isNull(mapSegments.deletedAt)));
+
+	const assignmentRows = yield* db
+		.select({ title: assignments.title, allowedConfigIds: assignments.allowedConfigIds })
+		.from(assignments)
+		.where(and(eq(assignments.goalMapId, input.goalMapId), isNull(assignments.deletedAt)));
+
+	return configs.map((row): SegmentConfigOutput => {
+		const own = segmentRows.filter((segment) => segment.configId === row.id);
+		return {
 			id: row.id,
 			goalMapId: row.goalMapId,
 			name: row.name,
 			orderIndex: row.orderIndex,
-		}),
-	);
+			segmentType: own[0]?.type ?? null,
+			segmentCount: own.length,
+			usedByAssignments: assignmentRows
+				.filter((assignment) =>
+					Array.isArray(assignment.allowedConfigIds)
+						? assignment.allowedConfigIds.includes(row.id)
+						: false,
+				)
+				.map((assignment) => assignment.title),
+		};
+	});
 });
 
 /** Next free position in a map's configuration list. */
@@ -310,11 +353,96 @@ export const duplicateSegmentConfig = Effect.fn("duplicateSegmentConfig")(functi
 	return { id: created.id };
 });
 
+/**
+ * Copy every configuration and segment of one Goal Map into another, which is
+ * what Save As needs so the copy can be assigned without redrawing its designs.
+ * The copy is independent: new ids, and no row is shared with the source.
+ */
+export const copyGoalMapSegments = Effect.fn("copyGoalMapSegments")(function* (
+	sourceGoalMapId: string,
+	targetGoalMapId: string,
+) {
+	const db = yield* Database;
+	yield* adoptOrphanSegments(sourceGoalMapId);
+
+	const sourceConfigs = yield* db
+		.select()
+		.from(segmentConfigs)
+		.where(and(eq(segmentConfigs.goalMapId, sourceGoalMapId), isNull(segmentConfigs.deletedAt)))
+		.orderBy(asc(segmentConfigs.orderIndex), asc(segmentConfigs.createdAt));
+
+	if (sourceConfigs.length === 0) return { configs: 0, segments: 0 };
+
+	const configIdMap = new Map<string, string>();
+	const configCopies = sourceConfigs.map((config) => {
+		const id = crypto.randomUUID();
+		configIdMap.set(config.id, id);
+		return {
+			id,
+			goalMapId: targetGoalMapId,
+			name: config.name,
+			orderIndex: config.orderIndex,
+		};
+	});
+	yield* db.insert(segmentConfigs).values(configCopies);
+
+	const sourceSegments = yield* db
+		.select()
+		.from(mapSegments)
+		.where(
+			and(
+				eq(mapSegments.goalMapId, sourceGoalMapId),
+				inArray(
+					mapSegments.configId,
+					sourceConfigs.map((config) => config.id),
+				),
+				isNull(mapSegments.deletedAt),
+			),
+		)
+		.orderBy(asc(mapSegments.orderIndex), asc(mapSegments.createdAt));
+
+	if (sourceSegments.length > 0) {
+		yield* db.insert(mapSegments).values(
+			sourceSegments.map((segment) => ({
+				id: crypto.randomUUID(),
+				goalMapId: targetGoalMapId,
+				configId: segment.configId ? (configIdMap.get(segment.configId) ?? null) : null,
+				name: segment.name,
+				type: segment.type,
+				orderIndex: segment.orderIndex,
+				color: segment.color,
+				nodeIds: Array.isArray(segment.nodeIds) ? segment.nodeIds : [],
+				frameBounds: segment.frameBounds,
+			})),
+		);
+	}
+
+	return { configs: configCopies.length, segments: sourceSegments.length };
+});
+
 export const deleteSegmentConfig = Effect.fn("deleteSegmentConfig")(function* (
 	input: DeleteSegmentConfigInput,
 ) {
 	const db = yield* Database;
 	yield* requireSegmentConfig(input.goalMapId, input.id);
+
+	// A live assignment offers this configuration; deleting it would leave the
+	// task without the segments its learners are meant to work through.
+	const assignmentRows = yield* db
+		.select({ title: assignments.title, allowedConfigIds: assignments.allowedConfigIds })
+		.from(assignments)
+		.where(and(eq(assignments.goalMapId, input.goalMapId), isNull(assignments.deletedAt)));
+	const assignmentTitles = assignmentRows
+		.filter((assignment) =>
+			Array.isArray(assignment.allowedConfigIds)
+				? assignment.allowedConfigIds.includes(input.id)
+				: false,
+		)
+		.map((assignment) => assignment.title);
+	if (assignmentTitles.length > 0) {
+		return yield* new SegmentConfigInUseError({ configId: input.id, assignmentTitles });
+	}
+
 	const now = new Date();
 	// Soft-delete the segments with their configuration so no orphaned step can
 	// show up in the editor or the learner bar.

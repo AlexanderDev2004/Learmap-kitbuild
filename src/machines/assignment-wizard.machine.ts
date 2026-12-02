@@ -1,8 +1,17 @@
 import { setup, assign } from "xstate";
 
+export type ConfigPolicy = "pinned" | "student-choice";
+
 export type WizardFields = {
 	basic: { title: string; description: string };
-	config: { goalMapId: string; segmentModel: string; startDate: string; endDate: string };
+	config: {
+		goalMapId: string;
+		allowedConfigIds: string[];
+		configPolicy: ConfigPolicy;
+		allowFullMap: boolean;
+		startDate: string;
+		endDate: string;
+	};
 	procedure: {
 		preTestFormId: string;
 		postTestFormId: string;
@@ -17,7 +26,10 @@ export type WizardEvent =
 	| { type: "NEXT" }
 	| { type: "BACK" }
 	| { type: "SET_BASIC"; field: keyof WizardFields["basic"]; value: string }
-	| { type: "SET_CONFIG"; field: keyof WizardFields["config"]; value: string }
+	| { type: "SET_CONFIG"; field: "goalMapId" | "startDate" | "endDate"; value: string }
+	| { type: "TOGGLE_CONFIG"; configId: string }
+	| { type: "SET_CONFIG_POLICY"; policy: ConfigPolicy }
+	| { type: "SET_ALLOW_FULL"; allowFullMap: boolean }
 	| {
 			type: "SET_PROCEDURE";
 			field: keyof WizardFields["procedure"];
@@ -33,7 +45,14 @@ export type WizardEvent =
 
 const initialFields: WizardFields = {
 	basic: { title: "", description: "" },
-	config: { goalMapId: "", segmentModel: "both", startDate: "", endDate: "" },
+	config: {
+		goalMapId: "",
+		allowedConfigIds: [],
+		configPolicy: "pinned",
+		allowFullMap: true,
+		startDate: "",
+		endDate: "",
+	},
 	procedure: {
 		preTestFormId: "",
 		postTestFormId: "",
@@ -58,9 +77,54 @@ export const assignmentWizardMachine = setup({
 		}),
 		assignConfig: assign(({ context, event }) => {
 			if (event.type !== "SET_CONFIG") return {};
+			// Another Goal Map has other configurations; keeping the old ids
+			// would offer designs that belong to a different map.
+			if (event.field === "goalMapId") {
+				return {
+					config: {
+						...context.config,
+						goalMapId: event.value,
+						allowedConfigIds: [],
+					},
+				};
+			}
 			return {
 				config: { ...context.config, [event.field]: event.value },
 			};
+		}),
+		toggleConfig: assign(({ context, event }) => {
+			if (event.type !== "TOGGLE_CONFIG") return {};
+			const selected = context.config.allowedConfigIds;
+			// Pinned means one configuration for everyone, so the list behaves
+			// like a radio group there.
+			const next =
+				context.config.configPolicy === "pinned"
+					? selected.includes(event.configId)
+						? []
+						: [event.configId]
+					: selected.includes(event.configId)
+						? selected.filter((id) => id !== event.configId)
+						: [...selected, event.configId];
+			return { config: { ...context.config, allowedConfigIds: next } };
+		}),
+		setConfigPolicy: assign(({ context, event }) => {
+			if (event.type !== "SET_CONFIG_POLICY") return {};
+			return {
+				config: {
+					...context.config,
+					configPolicy: event.policy,
+					// Pinning keeps a single configuration; dropping the extras
+					// keeps the offer valid instead of relying on a later guard.
+					allowedConfigIds:
+						event.policy === "pinned"
+							? context.config.allowedConfigIds.slice(0, 1)
+							: context.config.allowedConfigIds,
+				},
+			};
+		}),
+		setAllowFull: assign(({ context, event }) => {
+			if (event.type !== "SET_ALLOW_FULL") return {};
+			return { config: { ...context.config, allowFullMap: event.allowFullMap } };
 		}),
 		assignProcedure: assign(({ context, event }) => {
 			if (event.type !== "SET_PROCEDURE") return {};
@@ -111,7 +175,13 @@ export const assignmentWizardMachine = setup({
 				case 0:
 					return context.basic.title.trim().length > 0;
 				case 1:
-					return context.config.goalMapId.length > 0;
+					return (
+						context.config.goalMapId.length > 0 &&
+						(context.config.allowedConfigIds.length > 0 ||
+							context.config.allowFullMap) &&
+						(context.config.configPolicy === "student-choice" ||
+							context.config.allowedConfigIds.length <= 1)
+					);
 				case 2:
 					return context.procedure.preTestFormId.length > 0;
 				case 3:
@@ -144,6 +214,9 @@ export const assignmentWizardMachine = setup({
 				NEXT: { guard: "canProceed", target: "procedure" },
 				BACK: { target: "basicInfo" },
 				SET_CONFIG: { actions: "assignConfig" },
+				TOGGLE_CONFIG: { actions: "toggleConfig" },
+				SET_CONFIG_POLICY: { actions: "setConfigPolicy" },
+				SET_ALLOW_FULL: { actions: "setAllowFull" },
 				RESET: { target: "basicInfo", actions: "resetFields" },
 			},
 		},

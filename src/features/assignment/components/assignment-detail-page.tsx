@@ -21,7 +21,6 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EditFormsDialog } from "@/features/assignment/components/edit-forms-dialog";
 import { EditTargetsDialog } from "@/features/assignment/components/edit-targets-dialog";
-import { SEGMENT_MODEL_LABELS } from "@/lib/segment-model";
 import { cn } from "@/lib/utils";
 
 interface FormInfo {
@@ -52,6 +51,9 @@ export interface AssignmentDetailPageProps {
 		goalMapId: string;
 		goalMapTitle: string | null;
 		segmentModel: "paragraph" | "depth-topic" | "both" | "none";
+		allowedConfigs: Array<{ id: string; name: string; segmentCount: number }>;
+		configPolicy: "pinned" | "student-choice";
+		allowFullMap: boolean;
 		startDate: Date | null;
 		dueAt: Date | null;
 		preTestFormId: string | null;
@@ -116,7 +118,12 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 							{assignment.title}
 						</h1>
 						<Badge variant="secondary">
-							{SEGMENT_MODEL_LABELS[assignment.segmentModel]}
+							{assignment.configPolicy === "pinned"
+								? "Konfigurasi dipilih guru"
+								: "Siswa memilih konfigurasi"}
+						</Badge>
+						<Badge variant="outline">
+							{assignment.allowFullMap ? "Full map tersedia" : "Tanpa Full map"}
 						</Badge>
 					</div>
 					{assignment.description && (
@@ -274,6 +281,55 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 										ID: {assignment.goalMapId}
 									</p>
 								</div>
+							</div>
+						</CardContent>
+					</Card>
+
+					<Card>
+						<CardHeader>
+							<CardTitle>Segmentation</CardTitle>
+							<CardDescription>
+								{assignment.configPolicy === "pinned"
+									? "Learners work on the configuration the teacher pinned."
+									: "Learners pick one of the offered configurations after the pre-test."}
+							</CardDescription>
+						</CardHeader>
+						<CardContent className="space-y-2">
+							{assignment.allowedConfigs.length === 0 ? (
+								<p className="text-sm text-muted-foreground">
+									No configuration offered — Full Kit-Build only.
+								</p>
+							) : (
+								assignment.allowedConfigs.map((config) => (
+									<div
+										key={config.id}
+										className="flex items-center justify-between gap-3 rounded-lg border p-3"
+									>
+										<div className="min-w-0">
+											<p className="truncate font-medium">{config.name}</p>
+											<p className="text-sm text-muted-foreground">
+												{config.segmentCount} segment
+												{config.segmentCount === 1 ? "" : "s"}
+											</p>
+										</div>
+										<Badge variant="outline">
+											{assignment.configPolicy === "pinned"
+												? "Pinned"
+												: "Offered"}
+										</Badge>
+									</div>
+								))
+							)}
+							<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+								<div className="min-w-0">
+									<p className="font-medium">Full Kit-Build</p>
+									<p className="text-sm text-muted-foreground">
+										Whole map, no segment bar
+									</p>
+								</div>
+								<Badge variant={assignment.allowFullMap ? "secondary" : "outline"}>
+									{assignment.allowFullMap ? "Available" : "Not offered"}
+								</Badge>
 							</div>
 						</CardContent>
 					</Card>

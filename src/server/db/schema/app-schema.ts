@@ -120,8 +120,21 @@ export const assignments = sqliteTable(
 		delayedPostTestDelayDays: integer("delayed_post_test_delay_days").default(7),
 		// Which segmentation model this assignment's learners see. "both" keeps
 		// the pre-existing behaviour (every segment defined on the goal map);
-		// "none" is the control condition: full map, no segment bar.
+		// "none" is the control condition: full map, no segment bar. Derived from
+		// the offered configurations until the legacy field is retired.
 		segmentModel: text("segment_model", { enum: SEGMENT_MODELS }).notNull().default("both"),
+		// Configurations this assignment offers. Ids must belong to goalMapId.
+		allowedConfigIds: text("allowed_config_ids", { mode: "json" })
+			.$type<string[]>()
+			.notNull()
+			.default(sql`'[]'`),
+		// "pinned": every learner gets the single offered configuration.
+		// "student-choice": the learner picks one of the offered configurations.
+		configPolicy: text("config_policy", { enum: ["pinned", "student-choice"] })
+			.notNull()
+			.default("pinned"),
+		// Whether the control condition (whole Kit, no segment bar) is offered.
+		allowFullMap: integer("allow_full_map", { mode: "boolean" }).notNull().default(true),
 		createdBy: text("created_by").notNull(),
 		...timestamps,
 	},
