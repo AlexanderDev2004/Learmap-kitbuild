@@ -10,6 +10,7 @@ import "@xyflow/react/dist/style.css";
 import { AddConceptDialog } from "@/features/goal-map/components/add-concept-dialog";
 import { AddLinkDialog } from "@/features/goal-map/components/add-link-dialog";
 import { EditorToolbar } from "@/features/goal-map/components/editor-toolbar";
+import { PenFrameOverlay } from "@/features/goal-map/components/pen-frame-overlay";
 import { SaveDialog, WarningsPanel } from "@/features/goal-map/components/save-dialog";
 import { SegmentManagerDialog } from "@/features/goal-map/components/segment-manager-dialog";
 import { useSaveDialog } from "@/features/goal-map/hooks/use-save-dialog";
@@ -24,6 +25,11 @@ import {
 	searchOpenAtom,
 } from "@/features/goal-map/lib/atoms";
 import { assignHeaderOffsets } from "@/features/goal-map/lib/frame-header";
+import {
+	isPointInPolygon,
+	toFramePolygon,
+	type FramePoint,
+} from "@/features/goal-map/lib/frame-polygon";
 import { goalMapMachine } from "@/features/goal-map/lib/goal-map.machine";
 import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
 import {
@@ -53,6 +59,9 @@ const MaterialDialog = lazy(() =>
 
 const routeApi = getRouteApi("/dashboard/goal-map/$goalMapId");
 
+/** Gap between a pen-drawn outline and its frame box, in flow px. */
+const PEN_FRAME_PADDING = 12;
+
 export function GoalMapEditor() {
 	const { getViewport, getNodes, zoomIn, zoomOut, fitView, setCenter } = useReactFlow();
 	const { goalMapId } = routeApi.useParams();
@@ -79,6 +88,7 @@ export function GoalMapEditor() {
 	});
 
 	const [segmentsOpen, setSegmentsOpen] = useState(false);
+	const [penMode, setPenMode] = useState(false);
 
 	// â”€â”€ Student review mode â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	// Preview of exactly what the student sees in the learner-map editor: no
@@ -733,6 +743,82 @@ export function GoalMapEditor() {
 		toast.success("Frame created");
 	}, [selectedIdSet, stableNodes, getNodes, send]);
 
+	// A frame drawn point by point with the Pen tool. The outline becomes the
+	// frame's polygon; every unparented node whose center falls inside it joins
+	// the frame, which is the same membership wrapping a selection produces.
+	const createFrameFromOutline = useCallback(
+		(drawn: FramePoint[]) => {
+			setPenMode(false);
+			const frame = toFramePolygon(drawn, PEN_FRAME_PADDING);
+			if (!frame) {
+				toast.error("Draw a closed shape with at least 3 points");
+				return;
+			}
+
+			const rfNodes = getNodes();
+			const measured = (id: string) => {
+				const rfNode = rfNodes.find((n) => n.id === id);
+				return { w: rfNode?.measured?.width ?? 150, h: rfNode?.measured?.height ?? 60 };
+			};
+			const members = stableNodes.filter(
+				(n) =>
+					!n.parentId &&
+					(n.type === "text" || n.type === "image" || n.type === "connector") &&
+					isPointInPolygon(
+						{
+							x: n.position.x + measured(n.id).w / 2,
+							y: n.position.y + measured(n.id).h / 2,
+						},
+						drawn,
+					),
+			);
+
+			const groupId = `group-${crypto.randomUUID()}`;
+			const groupCount = stableNodes.filter((n) => n.type === "group").length;
+			const color = SEGMENT_COLOR_PALETTE[groupCount % SEGMENT_COLOR_PALETTE.length];
+			const groupNode: Node = {
+				id: groupId,
+				type: "group",
+				// Frames stay beneath edges and regular nodes, like the rectangle
+				// frames created from a selection.
+				zIndex: -1,
+				position: { x: frame.x, y: frame.y },
+				style: { width: frame.width, height: frame.height },
+				data: {
+					label: `Frame ${groupCount + 1}`,
+					color,
+					points: frame.points,
+				},
+				deletable: false,
+			} as Node;
+
+			const memberIds = new Set(members.map((n) => n.id));
+			const nextNodes: Node[] = [
+				groupNode,
+				...stableNodes.map((n) =>
+					memberIds.has(n.id)
+						? {
+								...n,
+								parentId: groupId,
+								position: {
+									x: n.position.x - groupNode.position.x,
+									y: n.position.y - groupNode.position.y,
+								},
+							}
+						: n,
+				),
+			];
+			send({ type: "SET_NODES", nodes: nextNodes });
+			setSelectedIdSet(new Set([groupId]));
+			toast.success(
+				members.length > 0
+					? `Frame created with ${members.length} node${members.length === 1 ? "" : "s"}`
+					: "Frame created",
+			);
+		},
+		[stableNodes, getNodes, send],
+	);
+
 	const ungroupSelected = useCallback(() => {
 		const groupIds = new Set(
 			stableNodes
@@ -1111,6 +1197,13 @@ export function GoalMapEditor() {
 					/>
 				</ConceptMapCanvas>
 
+				{penMode && !reviewMode && (
+					<PenFrameOverlay
+						onComplete={createFrameFromOutline}
+						onCancel={() => setPenMode(false)}
+					/>
+				)}
+
 				{reviewMode ? (
 					<div className="absolute top-3 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm">
 						{(segments ?? []).map((segment, index) => (
@@ -1191,6 +1284,8 @@ export function GoalMapEditor() {
 						onCreateGroup={createGroupFromSelection}
 						canUngroup={groupSelection.hasGroup}
 						onUngroup={ungroupSelected}
+						penMode={penMode}
+						onTogglePen={() => setPenMode((previous) => !previous)}
 					/>
 				)}
 			</div>

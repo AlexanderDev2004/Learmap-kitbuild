@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+	isPointInPolygon,
+	toFramePolygon,
+	type FramePoint,
+} from "@/features/goal-map/lib/frame-polygon";
+
+// Concave "L": the notch at the bottom-right is inside the bounding box but
+// outside the outline, so a bounds-only check would wrongly report it inside.
+const L_SHAPE: FramePoint[] = [
+	{ x: 0, y: 0 },
+	{ x: 60, y: 0 },
+	{ x: 60, y: 20 },
+	{ x: 20, y: 20 },
+	{ x: 20, y: 50 },
+	{ x: 0, y: 50 },
+];
+
+describe("isPointInPolygon", () => {
+	it("accepts points inside each arm of a concave outline", () => {
+		expect(isPointInPolygon({ x: 10, y: 10 }, L_SHAPE)).toBe(true);
+		expect(isPointInPolygon({ x: 50, y: 10 }, L_SHAPE)).toBe(true);
+		expect(isPointInPolygon({ x: 10, y: 40 }, L_SHAPE)).toBe(true);
+	});
+
+	it("rejects points in the notch and outside the bounds", () => {
+		expect(isPointInPolygon({ x: 40, y: 40 }, L_SHAPE)).toBe(false);
+		expect(isPointInPolygon({ x: 59, y: 21 }, L_SHAPE)).toBe(false);
+		expect(isPointInPolygon({ x: -5, y: 10 }, L_SHAPE)).toBe(false);
+		expect(isPointInPolygon({ x: 70, y: 10 }, L_SHAPE)).toBe(false);
+	});
+
+	it("counts edges and vertices as inside", () => {
+		expect(isPointInPolygon({ x: 30, y: 0 }, L_SHAPE)).toBe(true);
+		expect(isPointInPolygon({ x: 20, y: 30 }, L_SHAPE)).toBe(true);
+		expect(isPointInPolygon({ x: 20, y: 20 }, L_SHAPE)).toBe(true);
+	});
+
+	it("handles a horizontal edge passing through the test point's row", () => {
+		const triangle: FramePoint[] = [
+			{ x: 0, y: 0 },
+			{ x: 100, y: 0 },
+			{ x: 0, y: 80 },
+		];
+		expect(isPointInPolygon({ x: 10, y: 0 }, triangle)).toBe(true);
+		expect(isPointInPolygon({ x: 25, y: 10 }, triangle)).toBe(true);
+		// The hypotenuse runs from (100,0) to (0,80): at x=75 the edge sits at
+		// y=20, so a point at y=30 is outside even though it is inside the box.
+		expect(isPointInPolygon({ x: 75, y: 30 }, triangle)).toBe(false);
+	});
+
+	it("needs at least three points", () => {
+		expect(isPointInPolygon({ x: 0, y: 0 }, [{ x: 0, y: 0 }])).toBe(false);
+	});
+});
+
+describe("toFramePolygon", () => {
+	it("fits a padded box and stores the outline as percentages", () => {
+		const outline: FramePoint[] = [
+			{ x: 10, y: 20 },
+			{ x: 110, y: 20 },
+			{ x: 110, y: 70 },
+			{ x: 30, y: 100 },
+		];
+		expect(toFramePolygon(outline, 10)).toEqual({
+			x: 0,
+			y: 10,
+			width: 120,
+			height: 100,
+			points: [
+				{ x: 8.33, y: 10 },
+				{ x: 91.67, y: 10 },
+				{ x: 91.67, y: 60 },
+				{ x: 25, y: 90 },
+			],
+		});
+	});
+
+	it("uses the tight bounds when no padding is given", () => {
+		expect(
+			toFramePolygon([
+				{ x: 10, y: 10 },
+				{ x: 30, y: 10 },
+				{ x: 10, y: 30 },
+			]),
+		).toEqual({
+			x: 10,
+			y: 10,
+			width: 20,
+			height: 20,
+			points: [
+				{ x: 0, y: 0 },
+				{ x: 100, y: 0 },
+				{ x: 0, y: 100 },
+			],
+		});
+	});
+
+	it("drops a closing click on the first point and repeated clicks", () => {
+		expect(
+			toFramePolygon([
+				{ x: 0, y: 0 },
+				{ x: 50, y: 0 },
+				{ x: 50, y: 0 },
+				{ x: 0, y: 50 },
+				{ x: 0, y: 0 },
+			]),
+		).toEqual({
+			x: 0,
+			y: 0,
+			width: 50,
+			height: 50,
+			points: [
+				{ x: 0, y: 0 },
+				{ x: 100, y: 0 },
+				{ x: 0, y: 100 },
+			],
+		});
+	});
+
+	it("rejects outlines that cannot be framed", () => {
+		expect(
+			toFramePolygon(
+				[
+					{ x: 0, y: 0 },
+					{ x: 10, y: 10 },
+				],
+				10,
+			),
+		).toBeNull();
+		expect(
+			toFramePolygon(
+				[
+					{ x: 0, y: 0 },
+					{ x: 10, y: 10 },
+					{ x: 20, y: 20 },
+				],
+				10,
+			),
+		).toBeNull();
+	});
+});

@@ -7,6 +7,7 @@ import {
 	Group,
 	Loader2,
 	MoreHorizontal,
+	PenTool,
 	Plus,
 	Save,
 	Search,
@@ -76,6 +77,9 @@ export type EditorToolbarProps = {
 	onCreateGroup: () => void;
 	canUngroup: boolean;
 	onUngroup: () => void;
+	/** Pen tool: click points on the canvas to draw a free-form frame. */
+	penMode: boolean;
+	onTogglePen: () => void;
 };
 
 const tooltipHandle = createTooltipHandle();
@@ -102,6 +106,8 @@ function EditorToolbarImpl({
 	onCreateGroup,
 	canUngroup,
 	onUngroup,
+	penMode,
+	onTogglePen,
 }: EditorToolbarProps) {
 	const queryClient = useQueryClient();
 	const setConceptDialogOpen = useSetAtom(conceptDialogOpenAtom);
@@ -130,7 +136,7 @@ function EditorToolbarImpl({
 	};
 
 	const desktopBar = (
-		<div className="hidden sm:flex items-center gap-1">
+		<div className="hidden sm:flex flex-wrap items-center justify-center gap-0.5">
 			<ButtonGroup className="mr-1">
 				<TooltipTrigger
 					handle={tooltipHandle}
@@ -174,7 +180,7 @@ function EditorToolbarImpl({
 				/>
 			</ButtonGroup>
 
-			<Separator orientation="vertical" className="h-5! mx-1" />
+			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
 			<NavigationButtons
 				onUndo={onUndo}
@@ -185,7 +191,7 @@ function EditorToolbarImpl({
 				disabled={false}
 			/>
 
-			<Separator orientation="vertical" className="h-5! mx-1" />
+			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
 			<ZoomButtons
 				onZoomIn={onZoomIn}
@@ -194,7 +200,7 @@ function EditorToolbarImpl({
 				handle={tooltipHandle}
 			/>
 
-			<Separator orientation="vertical" className="h-5! mx-1" />
+			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
 			<ToolbarButton
 				icon={Grid3X3}
@@ -215,7 +221,7 @@ function EditorToolbarImpl({
 				handle={tooltipHandle}
 			/>
 
-			<Separator orientation="vertical" className="h-5! mx-1" />
+			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
 			<TooltipTrigger
 				handle={tooltipHandle}
@@ -245,6 +251,15 @@ function EditorToolbarImpl({
 					payload="Preview the map exactly as students see it: one segment at a time, no frames, read-only"
 				/>
 			)}
+
+			<ToolbarButton
+				icon={PenTool}
+				label="Pen: draw a free-form frame around nodes"
+				onClick={onTogglePen}
+				variant={penMode ? "default" : "ghost"}
+				ariaLabel="Draw a free-form frame"
+				handle={tooltipHandle}
+			/>
 
 			<TooltipTrigger
 				handle={tooltipHandle}
@@ -290,7 +305,7 @@ function EditorToolbarImpl({
 
 			{!isNewMap && goalMapId && (
 				<>
-					<Separator orientation="vertical" className="h-5! mx-1" />
+					<Separator orientation="vertical" className="h-5! mx-0.5" />
 					<TooltipTrigger
 						handle={tooltipHandle}
 						render={
@@ -308,7 +323,7 @@ function EditorToolbarImpl({
 				</>
 			)}
 
-			<Separator orientation="vertical" className="h-5! mx-1" />
+			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
 			<ButtonGroup className="ml-1">
 				<Button size="sm" variant="default" onClick={handleSave} disabled={saving}>
@@ -385,6 +400,10 @@ function EditorToolbarImpl({
 						<Grid3X3 className="size-4 mr-2" />
 						Center Map
 					</DropdownMenuItem>
+					<DropdownMenuItem onClick={onTogglePen}>
+						<PenTool className="size-4 mr-2" />
+						{penMode ? "Cancel Pen" : "Draw Frame (Pen)"}
+					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={onDelete} className="text-destructive">
 						<Trash2 className="size-4 mr-2" />
@@ -412,7 +431,7 @@ function EditorToolbarImpl({
 
 	return (
 		<TooltipProvider delay={300}>
-			<div className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm h-10 sm:h-12">
+			<div className="absolute bottom-4 left-1/2 z-10 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm min-h-10 sm:min-h-12">
 				{desktopBar}
 				{mobileBar}
 				<TooltipContent handle={tooltipHandle} />

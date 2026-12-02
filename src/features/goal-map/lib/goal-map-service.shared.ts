@@ -19,6 +19,12 @@ export const PositionSchema = Schema.Struct({
 	y: Schema.Number,
 });
 
+/** One vertex of a pen-drawn frame, as a percentage of the frame box. */
+export const FramePointSchema = Schema.Struct({
+	x: Schema.Number,
+	y: Schema.Number,
+});
+
 export const NodeDataSchema = Schema.Struct({
 	label: Schema.optionalWith(Schema.String, { nullable: true }),
 	propositionType: Schema.optionalWith(Schema.String, { nullable: true }),
@@ -27,6 +33,8 @@ export const NodeDataSchema = Schema.Struct({
 	examples: Schema.optionalWith(Schema.Array(Schema.String), {
 		nullable: true,
 	}),
+	// Free-form (pen) frame outline; absent on rectangular frames.
+	points: Schema.optionalWith(Schema.Array(FramePointSchema), { nullable: true }),
 });
 
 export const EdgeDataSchema = Schema.Struct({
