@@ -1,5 +1,8 @@
 import { Checkbox } from "@/components/ui/checkbox";
-import type { LearnerAnalytics } from "@/features/analyzer/lib/analytics-service.shared";
+import {
+	configurationLabel,
+	type LearnerAnalytics,
+} from "@/features/analyzer/lib/analytics-service.shared";
 import { cn } from "@/lib/utils";
 
 interface LearnerListProps {
@@ -42,7 +45,7 @@ export function LearnerList({
 					)}
 					onClick={() => onToggleLearner(learner.learnerMapId)}
 				>
-					<div className="flex items-center gap-2">
+					<div className="flex min-w-0 items-center gap-2">
 						<Checkbox
 							checked={selectedLearnerMapIds.has(learner.learnerMapId)}
 							onClick={(e) => {
@@ -50,7 +53,12 @@ export function LearnerList({
 								onToggleLearner(learner.learnerMapId);
 							}}
 						/>
-						<span className="text-sm">{learner.userName}</span>
+						<span className="min-w-0">
+							<span className="block truncate text-sm">{learner.userName}</span>
+							<span className="text-muted-foreground block truncate text-[10px]">
+								{configurationLabel(learner)}
+							</span>
+						</span>
 					</div>
 					<span className="text-xs font-semibold tabular-nums">
 						{learner.score !== null ? (learner.score * 100).toFixed(1) : "-"}

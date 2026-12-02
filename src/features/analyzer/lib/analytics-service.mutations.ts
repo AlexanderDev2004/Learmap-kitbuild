@@ -36,6 +36,9 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				"PostTestScore",
 				"PostTestDurationSeconds",
 				"SegmentModel",
+				"SegmentConfigID",
+				"SegmentConfigName",
+				"ConfigSelection",
 				"SegmentsVisited",
 				"SegmentTimeSeconds",
 			],
@@ -78,6 +81,12 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.postTestScore),
 				value(learner.postTestDurationSeconds),
 				value(learner.segmentModel),
+				value(learner.segmentConfigId),
+				value(
+					learner.segmentConfigName ??
+						(learner.configSelection === "full" ? "Full" : "Unrecorded (legacy)"),
+				),
+				value(learner.configSelection),
 				value(learner.segmentsVisited),
 				value(learner.segmentTimeSeconds),
 			]);
@@ -111,6 +120,9 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				"",
 				"",
 				value(analytics.assignment.segmentModel),
+				"",
+				"",
+				"",
 				"",
 				"",
 			]);

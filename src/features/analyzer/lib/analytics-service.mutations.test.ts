@@ -32,6 +32,9 @@ const mockAnalytics = {
 			postTestScore: 100,
 			postTestDurationSeconds: 90,
 			segmentModel: "paragraph" as const,
+			segmentConfigId: "cfg-paragraph",
+			segmentConfigName: "Segmentasi Paragraf",
+			configSelection: "chosen" as const,
 			segmentsVisited: 4,
 			segmentTimeSeconds: 300,
 		},
@@ -60,6 +63,9 @@ const mockAnalytics = {
 			postTestScore: null,
 			postTestDurationSeconds: null,
 			segmentModel: "paragraph" as const,
+			segmentConfigId: null,
+			segmentConfigName: null,
+			configSelection: null,
 			segmentsVisited: 0,
 			segmentTimeSeconds: null,
 		},
@@ -111,9 +117,15 @@ describe("exportAnalyticsData", () => {
 		// Header row: UserID first, segment-usage columns last (Papa uses CRLF).
 		const header = result.data.split(/\r?\n/)[0];
 		expect(header.startsWith("UserID,UserEmail,UserName")).toBe(true);
-		expect(header.endsWith("SegmentModel,SegmentsVisited,SegmentTimeSeconds")).toBe(true);
+		expect(
+			header.endsWith(
+				"SegmentModel,SegmentConfigID,SegmentConfigName,ConfigSelection,SegmentsVisited,SegmentTimeSeconds",
+			),
+		).toBe(true);
 		// Segment treatment and logged usage travel with each learner row.
-		expect(result.data).toContain(",paragraph,4,300");
+		expect(result.data).toContain(",paragraph,cfg-paragraph,Segmentasi Paragraf,chosen,4,300");
+		// A legacy attempt without a recorded design is labelled, not dropped.
+		expect(result.data).toContain("Unrecorded (legacy)");
 	});
 
 	it("should export as JSON with all sections", () => {

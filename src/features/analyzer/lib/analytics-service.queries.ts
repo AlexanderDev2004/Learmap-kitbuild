@@ -19,8 +19,10 @@ import {
 	goalMaps,
 	kits,
 	learnerMaps,
+	mapSegments,
 	questions,
 	segmentActivity,
+	segmentConfigs,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, user } from "@/server/db/schema/auth-schema";
 
@@ -169,6 +171,8 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			attempt: learnerMaps.attempt,
 			submittedAt: learnerMaps.submittedAt,
 			firstInteractionAt: learnerMaps.firstInteractionAt,
+			segmentConfigId: learnerMaps.segmentConfigId,
+			configSelection: learnerMaps.configSelection,
 			score: diagnoses.score,
 			perLink: diagnoses.perLink,
 			userName: user.name,
@@ -189,9 +193,11 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 		.select({
 			userId: segmentActivity.userId,
 			segmentId: segmentActivity.segmentId,
+			configId: mapSegments.configId,
 			totalMs: segmentActivity.totalMs,
 		})
 		.from(segmentActivity)
+		.leftJoin(mapSegments, eq(mapSegments.id, segmentActivity.segmentId))
 		.where(
 			and(
 				eq(segmentActivity.assignmentId, input.assignmentId),
@@ -199,12 +205,32 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			),
 		);
 	const segmentUsageByUser = new Map<string, { segments: number; totalMs: number }>();
+	const segmentUsageByUserConfig = new Map<string, { segments: number; totalMs: number }>();
+	const usageKey = (userId: string, configId: string) => `${userId}:${configId}`;
 	for (const row of segmentUsageRows) {
 		const usage = segmentUsageByUser.get(row.userId) ?? { segments: 0, totalMs: 0 };
 		usage.segments += 1;
 		usage.totalMs += row.totalMs;
 		segmentUsageByUser.set(row.userId, usage);
+
+		if (!row.configId) continue;
+		const key = usageKey(row.userId, row.configId);
+		const configUsage = segmentUsageByUserConfig.get(key) ?? {
+			segments: 0,
+			totalMs: 0,
+		};
+		configUsage.segments += 1;
+		configUsage.totalMs += row.totalMs;
+		segmentUsageByUserConfig.set(key, configUsage);
 	}
+
+	const segmentConfigRows = yield* db
+		.select({ id: segmentConfigs.id, name: segmentConfigs.name })
+		.from(segmentConfigs)
+		// Deleted configurations keep their name here: past attempts must stay
+		// attributable even after a teacher retires the design.
+		.where(eq(segmentConfigs.goalMapId, assignment.goalMapId));
+	const segmentConfigNameById = new Map(segmentConfigRows.map((row) => [row.id, row.name]));
 
 	const testFormIds = [assignment.preTestFormId, assignment.postTestFormId].filter(
 		(formId): formId is string => formId !== null,
@@ -310,6 +336,20 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 							)
 						: null;
 
+				const segmentConfigName = lm.segmentConfigId
+					? (segmentConfigNameById.get(lm.segmentConfigId) ?? null)
+					: lm.configSelection === "full"
+						? "Full"
+						: null;
+				// Activity only counts for the design this attempt worked through;
+				// a Full attempt has no segments, and legacy attempts without a
+				// recorded design keep their total so they still appear.
+				const segmentUsage = lm.segmentConfigId
+					? segmentUsageByUserConfig.get(usageKey(lm.userId, lm.segmentConfigId))
+					: lm.configSelection === "full"
+						? undefined
+						: segmentUsageByUser.get(lm.userId);
+
 				return yield* Schema.encode(LearnerAnalyticsSchema)({
 					userId: lm.userId,
 					userName: lm.userName,
@@ -345,9 +385,12 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					postTestScore: postTest?.score ?? null,
 					postTestDurationSeconds: postTest?.durationSeconds ?? null,
 					segmentModel: assignment.segmentModel,
-					segmentsVisited: segmentUsageByUser.get(lm.userId)?.segments ?? 0,
-					segmentTimeSeconds: segmentUsageByUser.has(lm.userId)
-						? Math.round((segmentUsageByUser.get(lm.userId)?.totalMs ?? 0) / 1000)
+					segmentConfigId: lm.segmentConfigId,
+					segmentConfigName,
+					configSelection: lm.configSelection,
+					segmentsVisited: segmentUsage?.segments ?? 0,
+					segmentTimeSeconds: segmentUsage
+						? Math.round(segmentUsage.totalMs / 1000)
 						: null,
 				});
 			}),

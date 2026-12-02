@@ -214,6 +214,7 @@ export function AnalyticsSidebar({
 							</div>
 						</div>
 					)}
+					<p className="text-muted-foreground text-[10px]">Includes all configurations</p>
 				</div>
 			)}
 

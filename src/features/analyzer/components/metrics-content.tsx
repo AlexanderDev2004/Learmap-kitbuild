@@ -21,7 +21,10 @@ import {
 	ChartTooltip,
 	ChartTooltipContent,
 } from "@/components/ui/chart";
-import type { LearnerAnalytics } from "@/features/analyzer/lib/analytics-service.shared";
+import {
+	type LearnerAnalytics,
+	summarizeLearnersByConfiguration,
+} from "@/features/analyzer/lib/analytics-service.shared";
 import { useRpcQuery } from "@/hooks/use-rpc-query";
 import { cn } from "@/lib/utils";
 import { AnalyticsRpc } from "@/server/rpc/analytics";
@@ -160,6 +163,7 @@ export function MetricsContent({ assignmentId }: MetricsContentProps) {
 			data: analyticsData,
 			conceptMapLearners,
 			summaryLearners,
+			configurationBreakdown: summarizeLearnersByConfiguration(conceptMapLearners),
 			scoreDistribution,
 			statusBreakdown,
 			edgeTypeData,
@@ -270,6 +274,49 @@ export function MetricsContent({ assignmentId }: MetricsContentProps) {
 					}
 				/>
 			</div>
+
+			<Card>
+				<CardHeader className="pb-3">
+					<CardTitle className="text-base tracking-tight">
+						Results by Configuration
+					</CardTitle>
+					<CardDescription>
+						Concept-map learners only. Each design is reported separately; attempts
+						without a recorded design keep their own row.
+					</CardDescription>
+				</CardHeader>
+				<CardContent className="space-y-1">
+					{metrics.configurationBreakdown.length === 0 ? (
+						<div className="text-muted-foreground py-4 text-center text-sm">
+							No data available
+						</div>
+					) : (
+						metrics.configurationBreakdown.map((row) => (
+							<div
+								key={row.key}
+								className="flex flex-col gap-1 rounded-md border bg-muted/30 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div className="min-w-0">
+									<p className="truncate text-sm font-medium">{row.label}</p>
+									<p className="text-muted-foreground text-xs">
+										{row.segmentsVisited} segment visits ·{" "}
+										{formatDuration(row.segmentTimeSeconds)}
+									</p>
+								</div>
+								<div className="text-muted-foreground flex flex-wrap items-center gap-3 text-xs tabular-nums">
+									<span>{row.learners} learners</span>
+									<span>{row.submitted} submitted</span>
+									<span>
+										{row.avgScore !== null
+											? `${row.avgScore.toFixed(1)}% avg`
+											: "N/A avg"}
+									</span>
+								</div>
+							</div>
+						))
+					)}
+				</CardContent>
+			</Card>
 
 			<div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 				<Card>
@@ -502,4 +549,10 @@ function getScorePill(score: number | null) {
 	if (score >= 70) return "bg-info/10 text-info";
 	if (score >= 50) return "bg-warning/10 text-warning";
 	return "bg-destructive/10 text-destructive";
+}
+
+function formatDuration(totalSeconds: number) {
+	if (totalSeconds <= 0) return "no segment time";
+	if (totalSeconds < 60) return `${totalSeconds}s on segments`;
+	return `${Math.round(totalSeconds / 60)} min on segments`;
 }

@@ -115,13 +115,89 @@ export const LearnerAnalyticsSchema = Schema.Struct({
 	postTestScore: Schema.NullOr(Schema.Number),
 	postTestDurationSeconds: Schema.NullOr(Schema.Number),
 	// Segmentation treatment applied to this learner plus how they used it:
-	// distinct segments opened and total time logged on segments.
+	// distinct segments opened and total time logged on segments. The
+	// configuration fields name the design this attempt worked through; "Full"
+	// has no segments, and a legacy attempt without a recorded design keeps a
+	// null name so it is never pooled silently.
 	segmentModel: SegmentModelSchema,
+	segmentConfigId: Schema.NullOr(Schema.String),
+	segmentConfigName: Schema.NullOr(Schema.String),
+	configSelection: Schema.NullOr(
+		Schema.Union(Schema.Literal("full"), Schema.Literal("pinned"), Schema.Literal("chosen")),
+	),
 	segmentsVisited: Schema.Number,
 	segmentTimeSeconds: Schema.NullOr(Schema.Number),
 });
 
 export type LearnerAnalytics = typeof LearnerAnalyticsSchema.Type;
+
+/** One row of the by-configuration aggregate on the metrics page. */
+export type ConfigurationBreakdownRow = {
+	key: string;
+	configId: string | null;
+	configName: string | null;
+	label: string;
+	learners: number;
+	submitted: number;
+	avgScore: number | null;
+	segmentsVisited: number;
+	segmentTimeSeconds: number;
+};
+
+/** Human label for an attempt's treatment; legacy attempts are not pooled. */
+export function configurationLabel(
+	learner: Pick<LearnerAnalytics, "segmentConfigId" | "segmentConfigName" | "configSelection">,
+): string {
+	if (learner.segmentConfigName) return learner.segmentConfigName;
+	if (learner.configSelection === "full") return "Full";
+	return "Unrecorded (legacy)";
+}
+
+/**
+ * Group learners by the configuration they actually worked through, so a
+ * comparison never mixes designs without saying so. Learners with no recorded
+ * design stay in their own "Unrecorded (legacy)" row.
+ */
+export function summarizeLearnersByConfiguration(
+	learners: readonly LearnerAnalytics[],
+): ConfigurationBreakdownRow[] {
+	const groups = new Map<
+		string,
+		{ row: ConfigurationBreakdownRow; scoreSum: number; scored: number }
+	>();
+	for (const learner of learners) {
+		const key =
+			learner.segmentConfigId ?? (learner.configSelection === "full" ? "full" : "unrecorded");
+		const entry = groups.get(key) ?? {
+			row: {
+				key,
+				configId: learner.segmentConfigId,
+				configName: learner.segmentConfigName,
+				label: configurationLabel(learner),
+				learners: 0,
+				submitted: 0,
+				avgScore: null,
+				segmentsVisited: 0,
+				segmentTimeSeconds: 0,
+			},
+			scoreSum: 0,
+			scored: 0,
+		};
+		entry.row.learners += 1;
+		if (learner.status === "submitted") entry.row.submitted += 1;
+		entry.row.segmentsVisited += learner.segmentsVisited;
+		entry.row.segmentTimeSeconds += learner.segmentTimeSeconds ?? 0;
+		if (learner.score !== null) {
+			entry.scoreSum += learner.score;
+			entry.scored += 1;
+			entry.row.avgScore = entry.scoreSum / entry.scored;
+		}
+		groups.set(key, entry);
+	}
+	return Array.from(groups.values())
+		.map((entry) => entry.row)
+		.sort((a, b) => a.label.localeCompare(b.label));
+}
 
 export const GoalMapDirectionSchema = Schema.Union(
 	Schema.Literal("bi"),
