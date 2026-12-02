@@ -2,7 +2,6 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { PerLinkDiagnosisSchema } from "@/features/analyzer/lib/analytics-service.shared";
-import { filterSegmentsByModel } from "@/lib/segment-model";
 import { parseJson, roundToDecimals, safeParseJson } from "@/lib/utils";
 import { Database } from "@/server/db/client";
 import {
@@ -15,17 +14,20 @@ import {
 	kits,
 	learnerMaps,
 	mapSegments,
+	segmentConfigs,
 	texts,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, user } from "@/server/db/schema/auth-schema";
 
 import { EdgeSchema, NodeSchema } from "./comparator";
 import {
+	type ConfigSelection,
 	GetAssignmentForStudentInput,
 	GetDiagnosisInput,
 	GetPeerStatsInput,
 	GoalMapNotFoundError,
 	requireAssignmentMembership,
+	resolveLearnerSegmentation,
 } from "./learner-map-service.shared";
 
 export const listStudentAssignments = Effect.fn("listStudentAssignments")(function* (
@@ -203,6 +205,9 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 				delayedPostTestFormId: assignments.delayedPostTestFormId,
 				delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
 				segmentModel: assignments.segmentModel,
+				allowedConfigIds: assignments.allowedConfigIds,
+				configPolicy: assignments.configPolicy,
+				allowFullMap: assignments.allowFullMap,
 			},
 			kit: {
 				// Alias joined columns: unaliased, kits.id / learner_maps.id both
@@ -226,6 +231,12 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 				status: learnerMaps.status,
 				attempt: learnerMaps.attempt,
 				controlText: learnerMaps.controlText,
+				segmentConfigId: sql<string | null>`learner_maps.segment_config_id`.as(
+					"learner_map_segment_config_id",
+				),
+				configSelection: sql<string | null>`learner_maps.config_selection`.as(
+					"learner_map_config_selection",
+				),
 			},
 		})
 		.from(assignments)
@@ -276,6 +287,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 							orderIndex: mapSegments.orderIndex,
 							color: mapSegments.color,
 							nodeIds: mapSegments.nodeIds,
+							configId: mapSegments.configId,
 						})
 						.from(mapSegments)
 						.where(
@@ -293,12 +305,89 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 								orderIndex: row.orderIndex,
 								color: row.color,
 								nodeIds: Array.isArray(row.nodeIds) ? row.nodeIds : [],
+								configId: row.configId,
 							})),
 						),
 				),
 			],
 			{ concurrency: 10 },
 		);
+
+	// Which designs this assignment offers, and the treatment this attempt is
+	// already working through. Segments reach the learner only for the resolved
+	// configuration; Full gets none, so the editor shows the whole map.
+	type LearnerSegmentRow = {
+		id: string;
+		name: string;
+		type: "paragraph" | "depth-topic";
+		orderIndex: number;
+		color: string | null;
+		nodeIds: string[];
+		configId: string | null;
+	};
+	const segmentRows = segments as LearnerSegmentRow[];
+	const allowedConfigIds = Array.isArray(result.assignment.allowedConfigIds)
+		? result.assignment.allowedConfigIds
+		: [];
+	const offeredConfigRows =
+		allowedConfigIds.length > 0
+			? yield* db
+					.select({ id: segmentConfigs.id, name: segmentConfigs.name })
+					.from(segmentConfigs)
+					.where(
+						and(
+							inArray(segmentConfigs.id, allowedConfigIds),
+							eq(segmentConfigs.goalMapId, result.assignment.goalMapId),
+							isNull(segmentConfigs.deletedAt),
+						),
+					)
+			: [];
+	const offeredConfigs = allowedConfigIds.flatMap((id) => {
+		const config = offeredConfigRows.find((row) => row.id === id);
+		if (!config) return [];
+		return [
+			{
+				id: config.id,
+				name: config.name,
+				segmentCount: segmentRows.filter((segment) => segment.configId === id).length,
+			},
+		];
+	});
+
+	const preTestRequired = result.assignment.preTestFormId
+		? yield* Effect.promise(() =>
+				db
+					.select({ status: formProgress.status })
+					.from(formProgress)
+					.where(
+						and(
+							eq(formProgress.formId, result.assignment.preTestFormId as string),
+							eq(formProgress.userId, userId),
+							isNull(formProgress.deletedAt),
+						),
+					)
+					.limit(1)
+					.then((rows) => rows[0]?.status !== "completed"),
+			)
+		: false;
+
+	const segmentation = resolveLearnerSegmentation({
+		offer: {
+			allowedConfigIds,
+			configPolicy: result.assignment.configPolicy,
+			allowFullMap: result.assignment.allowFullMap,
+		},
+		offeredConfigIds: offeredConfigs.map((config) => config.id),
+		stored: {
+			selection: (result.learnerMap?.configSelection as ConfigSelection | null) ?? null,
+			configId: result.learnerMap?.segmentConfigId ?? null,
+		},
+		preTestRequired,
+	});
+	const learnerSegments =
+		segmentation.status === "ready" && segmentation.configId
+			? segmentRows.filter((segment) => segment.configId === segmentation.configId)
+			: [];
 
 	return {
 		studyGroup,
@@ -312,15 +401,23 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			edges: kitEdges,
 		},
 		materialText: result.assignment.readingMaterial || materialText || null,
-		// Only the segments belonging to this assignment's segmentation model
-		// reach the learner; the control condition ("none") gets none, so the
-		// editor shows the full map with no segment bar.
-		segments: filterSegmentsByModel(segments, result.assignment.segmentModel),
+		segments: learnerSegments,
+		segmentation: {
+			status: segmentation.status,
+			selection: segmentation.selection,
+			configId: segmentation.configId,
+			preTestRequired,
+			allowFullMap: result.assignment.allowFullMap,
+			options: offeredConfigs,
+		},
 		learnerMap: result.learnerMap
 			? {
 					id: result.learnerMap.id,
-					nodes: learnerMapNodes,
-					edges: learnerMapEdges,
+					// Choosing a treatment creates the attempt before anything is
+					// saved, so the canvas starts from the kit until the learner
+					// has their own draft.
+					nodes: result.learnerMap.nodes === null ? kitNodes : learnerMapNodes,
+					edges: result.learnerMap.edges === null ? kitEdges : learnerMapEdges,
 					status: result.learnerMap.status,
 					attempt: result.learnerMap.attempt,
 					controlText: result.learnerMap.controlText,

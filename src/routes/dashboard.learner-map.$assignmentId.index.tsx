@@ -3,6 +3,10 @@ import { lazy, Suspense } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { Guard } from "@/features/auth/components/Guard";
+import {
+	PreTestRequiredNotice,
+	SegmentConfigChooser,
+} from "@/features/learner-map/components/learner-map-gate";
 import { useRpcQuery } from "@/hooks/use-rpc-query";
 import { LearnerMapRpc } from "@/server/rpc/learner-map";
 
@@ -33,10 +37,33 @@ function LearnerMapSkeleton() {
 function LearnerMapPage() {
 	const { assignmentId } = Route.useParams();
 
-	const { isLoading } = useRpcQuery(LearnerMapRpc.getAssignmentForStudent({ assignmentId }));
+	const { data, isLoading } = useRpcQuery(
+		LearnerMapRpc.getAssignmentForStudent({ assignmentId }),
+	);
 
 	if (isLoading) {
 		return <LearnerMapSkeleton />;
+	}
+
+	// The chooser sits between the pre-test and the canvas: a pinned assignment
+	// resolves straight to its design, a real choice is asked once, and a
+	// student who skipped the pre-test is sent back to it.
+	if (data?.segmentation.status === "pre-test-required") {
+		return (
+			<PreTestRequiredNotice
+				assignmentId={assignmentId}
+				preTestFormId={data.assignment.preTestFormId}
+			/>
+		);
+	}
+	if (data?.segmentation.status === "choice-required") {
+		return (
+			<SegmentConfigChooser
+				assignmentId={assignmentId}
+				options={data.segmentation.options}
+				allowFullMap={data.segmentation.allowFullMap}
+			/>
+		);
 	}
 
 	return (

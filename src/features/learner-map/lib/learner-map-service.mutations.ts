@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { randomString, safeParseJson } from "@/lib/utils";
@@ -6,15 +6,18 @@ import { Database } from "@/server/db/client";
 import {
 	assignments,
 	diagnoses,
+	formProgress,
 	goalMaps,
 	learnerMaps,
 	mapSegments,
 	segmentActivity,
+	segmentConfigs,
 } from "@/server/db/schema/app-schema";
 
 import { compareMaps, EdgeSchema, NodeSchema } from "./comparator";
 import {
 	AssignmentNotFoundError,
+	ChooseSegmentConfigInput,
 	GoalMapNotFoundError,
 	LearnerMapAlreadySubmittedError,
 	LearnerMapNotFoundError,
@@ -23,11 +26,31 @@ import {
 	RecordSegmentActivityInput,
 	requireAssignmentCondition,
 	requireAssignmentMembership,
+	resolveLearnerSegmentation,
+	SegmentChoiceError,
 	SegmentNotFoundError,
 	SubmitLearnerMapInput,
 	StartNewAttemptInput,
 	SubmitControlTextInput,
 } from "./learner-map-service.shared";
+
+/** Configurations of the map that still exist, among those the assignment offers. */
+const existingOfferedConfigIds = (goalMapId: string, allowedConfigIds: readonly string[]) =>
+	Effect.gen(function* () {
+		if (allowedConfigIds.length === 0) return [];
+		const db = yield* Database;
+		const rows = yield* db
+			.select({ id: segmentConfigs.id })
+			.from(segmentConfigs)
+			.where(
+				and(
+					inArray(segmentConfigs.id, [...allowedConfigIds]),
+					eq(segmentConfigs.goalMapId, goalMapId),
+					isNull(segmentConfigs.deletedAt),
+				),
+			);
+		return rows.map((row) => row.id);
+	});
 
 export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 	userId: string,
@@ -45,6 +68,9 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 			id: assignments.id,
 			goalMapId: assignments.goalMapId,
 			kitId: assignments.kitId,
+			allowedConfigIds: assignments.allowedConfigIds,
+			configPolicy: assignments.configPolicy,
+			allowFullMap: assignments.allowFullMap,
 		})
 		.from(assignments)
 		.where(and(eq(assignments.id, data.assignmentId), isNull(assignments.deletedAt)))
@@ -78,6 +104,8 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 			id: learnerMaps.id,
 			status: learnerMaps.status,
 			firstInteractionAt: learnerMaps.firstInteractionAt,
+			configSelection: learnerMaps.configSelection,
+			segmentConfigId: learnerMaps.segmentConfigId,
 		})
 		.from(learnerMaps)
 		.where(
@@ -90,6 +118,42 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 		.limit(1);
 
 	const existing = existingRows[0];
+
+	// Record the treatment this attempt works through as soon as it starts. A
+	// pinned or single-option assignment resolves without asking; a real choice
+	// is recorded by chooseSegmentConfig before the canvas opens.
+	let selectionValues: {
+		segmentConfigId?: string | null;
+		configSelection?: "full" | "pinned" | "chosen";
+		configChosenAt?: Date;
+	} = {};
+	if (!existing?.configSelection) {
+		const allowedConfigIds = Array.isArray(assignment.allowedConfigIds)
+			? assignment.allowedConfigIds
+			: [];
+		const offeredConfigIds = yield* existingOfferedConfigIds(
+			assignment.goalMapId,
+			allowedConfigIds,
+		);
+		const resolution = resolveLearnerSegmentation({
+			offer: {
+				allowedConfigIds,
+				configPolicy: assignment.configPolicy,
+				allowFullMap: assignment.allowFullMap,
+			},
+			offeredConfigIds,
+			stored: { selection: null, configId: null },
+			preTestRequired: false,
+		});
+		if (resolution.status === "ready") {
+			selectionValues = {
+				segmentConfigId: resolution.configId,
+				configSelection: resolution.selection,
+				configChosenAt: new Date(),
+			};
+		}
+	}
+
 	if (existing) {
 		if (existing.status === "submitted") {
 			return yield* new LearnerMapAlreadySubmittedError({ learnerMapId: existing.id });
@@ -108,6 +172,7 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 				...(existing.firstInteractionAt === null && {
 					firstInteractionAt: new Date(),
 				}),
+				...selectionValues,
 			})
 			.where(and(eq(learnerMaps.id, existing.id), isNull(learnerMaps.deletedAt)));
 
@@ -127,9 +192,175 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 		status: "draft",
 		firstInteractionAt: new Date(),
 		attempt: 1,
+		...selectionValues,
 	});
 
 	return true;
+});
+
+/**
+ * Record the treatment a student picks after the pre-test. The choice is stored
+ * once per attempt: asking for the same treatment again returns it, a different
+ * one is refused, so a learner cannot drift between designs.
+ */
+export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
+	userId: string,
+	input: ChooseSegmentConfigInput,
+) {
+	const db = yield* Database;
+
+	const assignmentRows = yield* db
+		.select({
+			id: assignments.id,
+			goalMapId: assignments.goalMapId,
+			kitId: assignments.kitId,
+			preTestFormId: assignments.preTestFormId,
+			allowedConfigIds: assignments.allowedConfigIds,
+			configPolicy: assignments.configPolicy,
+			allowFullMap: assignments.allowFullMap,
+		})
+		.from(assignments)
+		.where(and(eq(assignments.id, input.assignmentId), isNull(assignments.deletedAt)))
+		.limit(1);
+	const assignment = assignmentRows[0];
+	if (!assignment) {
+		return yield* new AssignmentNotFoundError({ assignmentId: input.assignmentId });
+	}
+
+	yield* requireAssignmentMembership(userId, input.assignmentId);
+
+	// A pinned assignment never goes through the chooser, so nothing may be
+	// recorded for it; this closes the direct-API path around the UI.
+	if (assignment.configPolicy === "pinned") {
+		return yield* new SegmentChoiceError({
+			message: "Konfigurasi tugas ini sudah ditentukan guru.",
+			code: "PINNED",
+		});
+	}
+
+	if (assignment.preTestFormId) {
+		const progressRows = yield* db
+			.select({ status: formProgress.status })
+			.from(formProgress)
+			.where(
+				and(
+					eq(formProgress.formId, assignment.preTestFormId),
+					eq(formProgress.userId, userId),
+					isNull(formProgress.deletedAt),
+				),
+			)
+			.limit(1);
+		if (progressRows[0]?.status !== "completed") {
+			return yield* new SegmentChoiceError({
+				message: "Selesaikan pre-test sebelum memilih cara mengerjakan.",
+				code: "PRE_TEST_REQUIRED",
+			});
+		}
+	}
+
+	const existingRows = yield* db
+		.select({
+			id: learnerMaps.id,
+			status: learnerMaps.status,
+			configSelection: learnerMaps.configSelection,
+			segmentConfigId: learnerMaps.segmentConfigId,
+		})
+		.from(learnerMaps)
+		.where(
+			and(
+				eq(learnerMaps.assignmentId, input.assignmentId),
+				eq(learnerMaps.userId, userId),
+				isNull(learnerMaps.deletedAt),
+			),
+		)
+		.orderBy(desc(learnerMaps.attempt))
+		.limit(1);
+	const existing = existingRows[0];
+
+	if (existing?.status === "submitted") {
+		return yield* new SegmentChoiceError({
+			message: "Attempt ini sudah dikumpulkan.",
+			code: "ALREADY_SUBMITTED",
+		});
+	}
+
+	if (existing?.configSelection) {
+		const sameChoice = input.configId
+			? existing.segmentConfigId === input.configId
+			: existing.configSelection === "full";
+		if (sameChoice) {
+			return { selection: existing.configSelection, configId: existing.segmentConfigId };
+		}
+		return yield* new SegmentChoiceError({
+			message: "Pilihan sudah dicatat untuk attempt ini.",
+			code: "ALREADY_CHOSEN",
+		});
+	}
+
+	const allowedConfigIds = Array.isArray(assignment.allowedConfigIds)
+		? assignment.allowedConfigIds
+		: [];
+
+	if (input.configId) {
+		if (!allowedConfigIds.includes(input.configId)) {
+			return yield* new SegmentChoiceError({
+				message: "Konfigurasi itu tidak ditawarkan untuk tugas ini.",
+				code: "NOT_OFFERED",
+			});
+		}
+		const ownedRows = yield* db
+			.select({ id: segmentConfigs.id })
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.id, input.configId),
+					eq(segmentConfigs.goalMapId, assignment.goalMapId),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		if (!ownedRows[0]) {
+			return yield* new SegmentChoiceError({
+				message: "Konfigurasi itu tidak ditawarkan untuk tugas ini.",
+				code: "NOT_OFFERED",
+			});
+		}
+	} else if (!assignment.allowFullMap) {
+		return yield* new SegmentChoiceError({
+			message: "Full Kit-Build tidak ditawarkan untuk tugas ini.",
+			code: "NOT_OFFERED",
+		});
+	}
+
+	const selection = input.configId ? "chosen" : "full";
+	const now = new Date();
+	if (existing) {
+		yield* db
+			.update(learnerMaps)
+			.set({
+				segmentConfigId: input.configId ?? null,
+				configSelection: selection,
+				configChosenAt: now,
+			})
+			.where(eq(learnerMaps.id, existing.id));
+	} else {
+		yield* db.insert(learnerMaps).values({
+			id: randomString(),
+			assignmentId: input.assignmentId,
+			goalMapId: assignment.goalMapId,
+			kitId: assignment.kitId,
+			userId,
+			nodes: null,
+			edges: null,
+			status: "draft",
+			attempt: 1,
+			segmentConfigId: input.configId ?? null,
+			configSelection: selection,
+			configChosenAt: now,
+		});
+	}
+
+	return { selection, configId: input.configId ?? null };
 });
 
 export const submitLearnerMap = Effect.fn("submitLearnerMap")(function* (
@@ -265,8 +496,12 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 			status: "draft",
 			attempt: existing.attempt + 1,
 			submittedAt: null,
-			// New attempt measures its own build duration.
+			// New attempt measures its own build duration and picks its own
+			// treatment; the previous attempt's choice must not carry over.
 			firstInteractionAt: null,
+			segmentConfigId: null,
+			configSelection: null,
+			configChosenAt: null,
 		})
 		.where(and(eq(learnerMaps.id, existing.id), eq(learnerMaps.status, "submitted")));
 

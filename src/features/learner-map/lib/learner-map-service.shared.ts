@@ -46,6 +46,14 @@ export const GetAssignmentForStudentInput = Schema.Struct({
 
 export type GetAssignmentForStudentInput = typeof GetAssignmentForStudentInput.Type;
 
+export const ChooseSegmentConfigInput = Schema.Struct({
+	assignmentId: NonEmpty("Assignment ID"),
+	// null asks for the Full Kit-Build, which has no segment bar.
+	configId: Schema.optionalWith(NonEmpty("Segment configuration"), { nullable: true }),
+});
+
+export type ChooseSegmentConfigInput = typeof ChooseSegmentConfigInput.Type;
+
 export const SaveLearnerMapInput = Schema.Struct({
 	assignmentId: NonEmpty("Assignment ID"),
 	nodes: Schema.optionalWith(Schema.String, { nullable: true }),
@@ -101,6 +109,84 @@ export class SegmentNotFoundError extends Data.TaggedError("SegmentNotFoundError
 }> {}
 
 export type ExperimentCondition = "summarizing" | "concept_map";
+
+export type ConfigSelection = "full" | "pinned" | "chosen";
+
+/** What an assignment offers a learner, independent of stored state. */
+export type SegmentationOffer = {
+	allowedConfigIds: readonly string[];
+	configPolicy: "pinned" | "student-choice";
+	allowFullMap: boolean;
+};
+
+export type SegmentationResolution =
+	| { status: "pre-test-required"; selection: null; configId: null }
+	| { status: "choice-required"; selection: null; configId: null }
+	| { status: "ready"; selection: ConfigSelection; configId: string | null };
+
+/**
+ * Decide what a learner's attempt works through. The stored choice wins while
+ * its configuration still exists, so a reload cannot drift. A pinned
+ * assignment resolves without asking; a single-option assignment is the same
+ * (there is nothing to choose); a real choice is asked once.
+ */
+export function resolveLearnerSegmentation(input: {
+	offer: SegmentationOffer;
+	/** Configurations of the map that still exist, among those offered. */
+	offeredConfigIds: readonly string[];
+	stored: { selection: ConfigSelection | null; configId: string | null };
+	preTestRequired: boolean;
+}): SegmentationResolution {
+	if (input.preTestRequired) {
+		return { status: "pre-test-required", selection: null, configId: null };
+	}
+
+	const allowed = input.offer.allowedConfigIds.filter((id) =>
+		input.offeredConfigIds.includes(id),
+	);
+
+	// A pinned assignment is fixed by the teacher: whatever an attempt stored
+	// earlier, it works through the pinned design (or Full when none is offered).
+	if (input.offer.configPolicy === "pinned") {
+		return allowed.length > 0
+			? { status: "ready", selection: "pinned", configId: allowed[0] ?? null }
+			: { status: "ready", selection: "full", configId: null };
+	}
+
+	const storedConfigValid =
+		input.stored.configId !== null && allowed.includes(input.stored.configId);
+
+	if (input.stored.selection === "full") {
+		return { status: "ready", selection: "full", configId: null };
+	}
+	if (input.stored.selection === "chosen" && storedConfigValid) {
+		return {
+			status: "ready",
+			selection: "chosen",
+			configId: input.stored.configId,
+		};
+	}
+	// A stored choice whose design disappeared falls through to a fresh offer
+	// instead of sending the learner to a configuration they cannot open.
+
+	const optionCount = allowed.length + (input.offer.allowFullMap ? 1 : 0);
+	if (optionCount === 0) {
+		// Malformed offer: Full is the only treatment that can open the canvas.
+		return { status: "ready", selection: "full", configId: null };
+	}
+	if (optionCount === 1) {
+		if (allowed.length === 1) {
+			return { status: "ready", selection: "chosen", configId: allowed[0] ?? null };
+		}
+		return { status: "ready", selection: "full", configId: null };
+	}
+	return { status: "choice-required", selection: null, configId: null };
+}
+
+export class SegmentChoiceError extends Data.TaggedError("SegmentChoiceError")<{
+	readonly message: string;
+	readonly code: string;
+}> {}
 
 export function mapStudyGroupToCondition(
 	studyGroup: "experiment" | "control" | null,

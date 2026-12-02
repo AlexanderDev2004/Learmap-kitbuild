@@ -272,6 +272,14 @@ export const learnerMaps = sqliteTable(
 		// compute build duration: submittedAt - firstInteractionAt.
 		firstInteractionAt: integer("first_interaction_at", { mode: "timestamp_ms" }),
 		attempt: integer("attempt").notNull().default(1),
+		// Segmentation treatment this attempt works through. "full" shows the
+		// whole map with no segment bar; "pinned" and "chosen" point at one
+		// configuration. Recorded once per attempt so a reload keeps the choice.
+		segmentConfigId: text("segment_config_id").references(() => segmentConfigs.id, {
+			onDelete: "set null",
+		}),
+		configSelection: text("config_selection", { enum: ["full", "pinned", "chosen"] }),
+		configChosenAt: integer("config_chosen_at", { mode: "timestamp_ms" }),
 		submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
 		...timestamps,
 	},

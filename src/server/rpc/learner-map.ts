@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { Effect, Schema } from "effect";
 
 import {
+	chooseSegmentConfig,
 	recordSegmentActivity,
 	saveLearnerMap,
 	submitLearnerMap,
@@ -16,6 +17,7 @@ import {
 	getPeerStats,
 } from "@/features/learner-map/lib/learner-map-service.queries";
 import {
+	ChooseSegmentConfigInput,
 	GetAssignmentForStudentInput,
 	RecordSegmentActivityInput,
 	SaveLearnerMapInput,
@@ -66,6 +68,29 @@ export const getAssignmentForStudentRpc = createServerFn()
 				}),
 				Effect.catchAll(logAndReturnError("getAssignmentForStudent")),
 				Effect.catchAllDefect(logAndReturnDefect("getAssignmentForStudent")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
+export const chooseSegmentConfigRpc = createServerFn({ method: "POST" })
+	.middleware([authMiddleware])
+	.inputValidator((raw) => Schema.decodeUnknownSync(ChooseSegmentConfigInput)(raw))
+	.handler(({ data, context }) =>
+		AppRuntime.runPromise(
+			chooseSegmentConfig(context.user.id, data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("chooseSegmentConfig"),
+				Effect.tapError(logRpcError("chooseSegmentConfig")),
+				Effect.catchTags({
+					AssignmentNotFoundError: () => Rpc.notFound("Assignment"),
+					AccessDeniedError: () => Rpc.forbidden("Access denied"),
+					SegmentChoiceError: (e: { message: string; code: string }) =>
+						Rpc.err(e.message, e.code),
+				}),
+				Effect.catchAll(logAndReturnError("chooseSegmentConfig")),
+				Effect.catchAllDefect(logAndReturnDefect("chooseSegmentConfig")),
 				Effect.timeout(TIMEOUT_DURATION),
 				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
 			),
@@ -234,6 +259,11 @@ export const LearnerMapRpc = {
 		mutationOptions({
 			mutationKey: [...LearnerMapRpc.learnerMaps(), "save"],
 			mutationFn: (data: SaveLearnerMapInput) => saveLearnerMapRpc({ data }),
+		}),
+	chooseSegmentConfig: () =>
+		mutationOptions({
+			mutationKey: [...LearnerMapRpc.learnerMaps(), "choose-config"],
+			mutationFn: (data: ChooseSegmentConfigInput) => chooseSegmentConfigRpc({ data }),
 		}),
 	recordSegmentActivity: () =>
 		mutationOptions({
