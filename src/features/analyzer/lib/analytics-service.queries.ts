@@ -37,6 +37,7 @@ import {
 	LearnerAnalyticsSchema,
 	LearnerMapNotFoundError,
 	LearnerSummaryTextSchema,
+	latestDiagnosisByLearnerMap,
 	PerLinkDiagnosisSchema,
 } from "./analytics-service.shared";
 
@@ -170,17 +171,37 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			firstInteractionAt: learnerMaps.firstInteractionAt,
 			segmentConfigId: learnerMaps.segmentConfigId,
 			configSelection: learnerMaps.configSelection,
-			score: diagnoses.score,
-			perLink: diagnoses.perLink,
 			userName: user.name,
 			userEmail: user.email,
 			studyGroup: user.studyGroup,
 		})
 		.from(learnerMaps)
 		.innerJoin(user, and(eq(learnerMaps.userId, user.id), isNull(user.deletedAt)))
-		.leftJoin(diagnoses, eq(diagnoses.learnerMapId, learnerMaps.id))
 		.where(and(eq(learnerMaps.assignmentId, input.assignmentId), isNull(learnerMaps.deletedAt)))
 		.orderBy(desc(learnerMaps.attempt), desc(learnerMaps.updatedAt));
+
+	// A learner map can have more than one diagnosis (for example after a
+	// re-grade). Fetch them separately and keep the newest per map so the
+	// learner is counted once in every aggregate below.
+	const learnerMapIds = learnerMapsData.map((map) => map.id);
+	const diagnosisRows = learnerMapIds.length
+		? yield* db
+				.select({
+					learnerMapId: diagnoses.learnerMapId,
+					score: diagnoses.score,
+					perLink: diagnoses.perLink,
+					createdAt: diagnoses.createdAt,
+				})
+				.from(diagnoses)
+				.where(
+					and(
+						inArray(diagnoses.learnerMapId, learnerMapIds),
+						isNull(diagnoses.deletedAt),
+					),
+				)
+				.orderBy(desc(diagnoses.createdAt))
+		: [];
+	const diagnosisByLearnerMapId = latestDiagnosisByLearnerMap(diagnosisRows);
 
 	// Segment usage logged by the editor: how many distinct segments each
 	// learner opened and how long they stayed. This is the compliance side of
@@ -310,13 +331,18 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					scoreTestResponse(assignment.preTestFormId, lm.userId),
 					scoreTestResponse(assignment.postTestFormId, lm.userId),
 				]);
+				const diagnosis = diagnosisByLearnerMapId.get(lm.id);
 				let correct = 0;
 				let missing = 0;
 				let excessive = 0;
 				let totalGoalPropositions = 0;
 
-				if (lm.perLink) {
-					const parsed = yield* safeParseJson(lm.perLink, {}, PerLinkDiagnosisSchema);
+				if (diagnosis?.perLink) {
+					const parsed = yield* safeParseJson(
+						diagnosis.perLink,
+						{},
+						PerLinkDiagnosisSchema,
+					);
 					correct = parsed.correct?.length ?? 0;
 					missing = parsed.missing?.length ?? 0;
 					excessive = parsed.excessive?.length ?? 0;
@@ -365,7 +391,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 								? "summarizing"
 								: undefined,
 					status: lm.status,
-					score: lm.score,
+					score: diagnosis?.score ?? null,
 					attempt: lm.attempt,
 					submittedAt: lm.submittedAt?.getTime() ?? null,
 					mapBuildDurationSeconds,

@@ -133,6 +133,31 @@ export type ConfigurationBreakdownRow = {
 	segmentTimeSeconds: number;
 };
 
+export type LearnerMapDiagnosis = {
+	learnerMapId: string;
+	score: number | null;
+	perLink: unknown;
+	createdAt: Date;
+};
+
+/**
+ * One diagnosis per learner map, newest first. A learner map can accumulate
+ * several diagnosis rows (for example after a re-grade), so joining the table
+ * directly would multiply the learner in every analytics aggregate.
+ */
+export function latestDiagnosisByLearnerMap(
+	rows: readonly LearnerMapDiagnosis[],
+): Map<string, LearnerMapDiagnosis> {
+	const latest = new Map<string, LearnerMapDiagnosis>();
+	for (const row of rows) {
+		const current = latest.get(row.learnerMapId);
+		if (!current || row.createdAt.getTime() > current.createdAt.getTime()) {
+			latest.set(row.learnerMapId, row);
+		}
+	}
+	return latest;
+}
+
 /** Human label for an attempt's treatment; legacy attempts are not pooled. */
 export function configurationLabel(
 	learner: Pick<LearnerAnalytics, "segmentConfigId" | "segmentConfigName" | "configSelection">,

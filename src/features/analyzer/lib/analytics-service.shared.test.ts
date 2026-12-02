@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	configurationLabel,
 	type LearnerAnalytics,
+	latestDiagnosisByLearnerMap,
 	summarizeLearnersByConfiguration,
 } from "./analytics-service.shared";
 
@@ -150,5 +151,40 @@ describe("summarizeLearnersByConfiguration", () => {
 			}),
 		]);
 		expect(rows[0]?.avgScore).toBe(80);
+	});
+});
+
+describe("latestDiagnosisByLearnerMap", () => {
+	it("keeps one diagnosis per learner map so a re-grade cannot duplicate the learner", () => {
+		const latest = latestDiagnosisByLearnerMap([
+			{
+				learnerMapId: "lm-1",
+				score: 40,
+				perLink: "oldest",
+				createdAt: new Date("2026-01-01T00:00:00Z"),
+			},
+			{
+				learnerMapId: "lm-2",
+				score: 55,
+				perLink: null,
+				createdAt: new Date("2026-01-05T00:00:00Z"),
+			},
+			{
+				learnerMapId: "lm-1",
+				score: 90,
+				perLink: "newest",
+				createdAt: new Date("2026-03-01T00:00:00Z"),
+			},
+			{
+				learnerMapId: "lm-1",
+				score: 70,
+				perLink: "middle",
+				createdAt: new Date("2026-02-01T00:00:00Z"),
+			},
+		]);
+
+		expect(latest.size).toBe(2);
+		expect(latest.get("lm-1")).toMatchObject({ score: 90, perLink: "newest" });
+		expect(latest.get("lm-2")).toMatchObject({ score: 55, perLink: null });
 	});
 });
