@@ -36,6 +36,7 @@ interface FrameInfo {
 	name: string;
 	color: string;
 	nodeIds: string[];
+	frameBounds: { x: number; y: number; w: number; h: number } | null;
 }
 
 interface SegmentManagerDialogProps {
@@ -272,19 +273,33 @@ export function SegmentManagerDialog({
 	// only contributes its own concepts to the parent.
 	const frames: FrameInfo[] = nodes
 		.filter((n) => n.type === "group")
-		.map((frame, index) => ({
-			id: frame.id,
-			name: (frame.data as { label?: string }).label?.trim() || `Frame ${index + 1}`,
-			color: (frame.data as { color?: string }).color ?? SEGMENT_COLOR_PALETTE[0],
-			nodeIds: nodes
-				.filter(
-					(n) =>
-						n.parentId === frame.id &&
-						n.type !== "group" &&
-						(n.type === "text" || n.type === "image" || n.type === "connector"),
-				)
-				.map((n) => n.id),
-		}));
+		.map((frame, index) => {
+			const width =
+				typeof frame.style?.width === "number"
+					? frame.style.width
+					: Number.parseFloat(String(frame.style?.width ?? ""));
+			const height =
+				typeof frame.style?.height === "number"
+					? frame.style.height
+					: Number.parseFloat(String(frame.style?.height ?? ""));
+			return {
+				id: frame.id,
+				name: (frame.data as { label?: string }).label?.trim() || `Frame ${index + 1}`,
+				color: (frame.data as { color?: string }).color ?? SEGMENT_COLOR_PALETTE[0],
+				nodeIds: nodes
+					.filter(
+						(n) =>
+							n.parentId === frame.id &&
+							n.type !== "group" &&
+							(n.type === "text" || n.type === "image" || n.type === "connector"),
+					)
+					.map((n) => n.id),
+				frameBounds:
+					Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+						? { x: frame.position.x, y: frame.position.y, w: width, h: height }
+						: null,
+			};
+		});
 	const importedFrameNames = new Set(
 		configSegments.map((segment) => segment.name.trim().toLowerCase()),
 	);
@@ -298,6 +313,7 @@ export function SegmentManagerDialog({
 			orderIndex: configSegments.length,
 			color: frame.color,
 			nodeIds: frame.nodeIds,
+			frameBounds: frame.frameBounds,
 		});
 	};
 
