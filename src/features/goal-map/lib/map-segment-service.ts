@@ -1,11 +1,11 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { Data, Effect, Schema } from "effect";
 
 import { computeDepthSegments } from "@/features/goal-map/lib/segmentation";
 import { GoalMapNotFoundError } from "@/lib/errors";
 import { NonEmpty } from "@/lib/validation-schemas";
 import { Database } from "@/server/db/client";
-import { goalMaps, mapSegments } from "@/server/db/schema/app-schema";
+import { goalMaps, mapSegments, segmentConfigs } from "@/server/db/schema/app-schema";
 
 export const ListSegmentsInput = Schema.Struct({
 	goalMapId: NonEmpty("Goal map ID"),
@@ -28,12 +28,20 @@ export const SaveSegmentInput = Schema.Struct({
 	name: NonEmpty("Segment name"),
 	type: Schema.Union(Schema.Literal("paragraph"), Schema.Literal("depth-topic")),
 	orderIndex: Schema.Int,
+	// Segmentation configuration the segment belongs to. Omitted on updates keeps
+	// the current configuration; omitted on inserts falls back to the legacy
+	// model's configuration.
+	configId: Schema.optional(NonEmpty("Segment configuration")),
 	// Optional group color as a hex string (e.g. "#2563eb").
 	color: Schema.optional(Schema.Union(Schema.Null, NonEmpty("Segment color"))),
 	nodeIds: Schema.Array(Schema.String),
 	frameBounds: Schema.optional(Schema.Union(Schema.Null, FrameBoundsInput)),
 });
 export type SaveSegmentInput = typeof SaveSegmentInput.Type;
+
+export class SegmentConfigNotFoundError extends Data.TaggedError("SegmentConfigNotFoundError")<{
+	configId: string;
+}> {}
 
 export const DeleteSegmentInput = Schema.Struct({
 	id: NonEmpty("Segment ID"),
@@ -48,6 +56,7 @@ export type AutoSegmentInput = typeof AutoSegmentInput.Type;
 export type MapSegmentOutput = {
 	id: string;
 	goalMapId: string;
+	configId: string | null;
 	name: string;
 	type: "paragraph" | "depth-topic";
 	orderIndex: number;
@@ -55,6 +64,111 @@ export type MapSegmentOutput = {
 	nodeIds: string[];
 	frameBounds: FrameBoundsInput | null;
 };
+
+export type SegmentConfigOutput = {
+	id: string;
+	goalMapId: string;
+	name: string;
+	orderIndex: number;
+};
+
+/**
+ * Names used when the two legacy segmentation models are promoted to real
+ * configurations, both by the data backfill and by the adoption below.
+ */
+export const LEGACY_CONFIG_NAMES = {
+	paragraph: "Segmentasi Paragraf",
+	"depth-topic": "Segmentasi Kedalaman",
+} as const;
+
+/** First configuration of a map that has no segments yet. */
+export const DEFAULT_CONFIG_NAME = "Segmentasi 1";
+
+/** Find or create a configuration by name; safe to run repeatedly. */
+const ensureSegmentConfig = (goalMapId: string, name: string, orderIndex: number) =>
+	Effect.gen(function* () {
+		const db = yield* Database;
+		const existing = yield* db
+			.select()
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.goalMapId, goalMapId),
+					eq(segmentConfigs.name, name),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		if (existing[0]) return existing[0];
+
+		const [created] = yield* db
+			.insert(segmentConfigs)
+			.values({ id: crypto.randomUUID(), goalMapId, name, orderIndex })
+			.returning();
+		return created;
+	});
+
+/**
+ * Configurations of a Goal Map, ordered. Segments made before configurations
+ * existed (legacy seeds, or a database restored without the backfill) are
+ * adopted into their model's configuration first, so the dialog always shows a
+ * complete picture.
+ */
+export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
+	input: ListSegmentsInput,
+) {
+	const db = yield* Database;
+
+	const orphanTypes = yield* db
+		.select({ type: mapSegments.type })
+		.from(mapSegments)
+		.where(
+			and(
+				eq(mapSegments.goalMapId, input.goalMapId),
+				isNull(mapSegments.configId),
+				isNull(mapSegments.deletedAt),
+			),
+		)
+		.groupBy(mapSegments.type);
+
+	for (const orphan of orphanTypes) {
+		const config = yield* ensureSegmentConfig(
+			input.goalMapId,
+			LEGACY_CONFIG_NAMES[orphan.type],
+			orphan.type === "depth-topic" ? 1 : 0,
+		);
+		yield* db
+			.update(mapSegments)
+			.set({ configId: config.id })
+			.where(
+				and(
+					eq(mapSegments.goalMapId, input.goalMapId),
+					isNull(mapSegments.configId),
+					eq(mapSegments.type, orphan.type),
+				),
+			);
+	}
+
+	let configs = yield* db
+		.select()
+		.from(segmentConfigs)
+		.where(and(eq(segmentConfigs.goalMapId, input.goalMapId), isNull(segmentConfigs.deletedAt)))
+		.orderBy(asc(segmentConfigs.orderIndex), asc(segmentConfigs.createdAt));
+
+	if (configs.length === 0) {
+		const created = yield* ensureSegmentConfig(input.goalMapId, DEFAULT_CONFIG_NAME, 0);
+		configs = [created];
+	}
+
+	return configs.map(
+		(row): SegmentConfigOutput => ({
+			id: row.id,
+			goalMapId: row.goalMapId,
+			name: row.name,
+			orderIndex: row.orderIndex,
+		}),
+	);
+});
 
 /** Default group colors used when none is chosen (auto depth-topic levels). */
 export const SEGMENT_COLOR_PALETTE = [
@@ -79,6 +193,7 @@ export const listSegments = Effect.fn("listSegments")(function* (input: ListSegm
 	return rows.map((row) => ({
 		id: row.id,
 		goalMapId: row.goalMapId,
+		configId: row.configId,
 		name: row.name,
 		type: row.type as "paragraph" | "depth-topic",
 		orderIndex: row.orderIndex,
@@ -114,13 +229,35 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 		nodeIds: input.nodeIds,
 	};
 
+	// A configuration named on the wire must belong to this Goal Map; mapping a
+	// segment onto another map's configuration would leak it into that design.
+	if (input.configId) {
+		const owned = yield* db
+			.select({ id: segmentConfigs.id })
+			.from(segmentConfigs)
+			.where(
+				and(
+					eq(segmentConfigs.id, input.configId),
+					eq(segmentConfigs.goalMapId, input.goalMapId),
+					isNull(segmentConfigs.deletedAt),
+				),
+			)
+			.limit(1);
+		if (!owned[0]) {
+			return yield* new SegmentConfigNotFoundError({ configId: input.configId });
+		}
+	}
+
 	if (input.id) {
 		// frameBounds is only written when the client sends it (frame drag/
 		// resize). Rename/recolor from the Segment dialog omit the field so a
 		// teacher's modeled box survives metadata edits instead of resetting
-		// to auto-fit.
-		const values =
-			input.frameBounds === undefined ? base : { ...base, frameBounds: input.frameBounds };
+		// to auto-fit. The configuration is kept unless one is named.
+		const values = {
+			...base,
+			...(input.configId ? { configId: input.configId } : {}),
+			...(input.frameBounds === undefined ? {} : { frameBounds: input.frameBounds }),
+		};
 		yield* db
 			.update(mapSegments)
 			.set(values)
@@ -128,9 +265,24 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 		return { id: input.id };
 	}
 
+	// New segments join the configuration the dialog is showing, or the
+	// configuration of their legacy model when the caller did not name one.
+	const configId =
+		input.configId ??
+		(yield* ensureSegmentConfig(
+			input.goalMapId,
+			LEGACY_CONFIG_NAMES[input.type],
+			input.type === "depth-topic" ? 1 : 0,
+		)).id;
+
 	const [row] = yield* db
 		.insert(mapSegments)
-		.values({ ...base, frameBounds: input.frameBounds ?? null, id: crypto.randomUUID() })
+		.values({
+			...base,
+			configId,
+			frameBounds: input.frameBounds ?? null,
+			id: crypto.randomUUID(),
+		})
 		.returning({ id: mapSegments.id });
 	return { id: row.id };
 });
@@ -160,13 +312,22 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 		return yield* new GoalMapNotFoundError({ goalMapId: input.goalMapId });
 	}
 
+	const config = yield* ensureSegmentConfig(
+		input.goalMapId,
+		LEGACY_CONFIG_NAMES["depth-topic"],
+		1,
+	);
+
 	yield* db
 		.update(mapSegments)
 		.set({ deletedAt: new Date() })
 		.where(
 			and(
 				eq(mapSegments.goalMapId, input.goalMapId),
-				eq(mapSegments.type, "depth-topic"),
+				or(
+					eq(mapSegments.configId, config.id),
+					and(isNull(mapSegments.configId), eq(mapSegments.type, "depth-topic")),
+				),
 				isNull(mapSegments.deletedAt),
 			),
 		);
@@ -181,6 +342,7 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 			.values({
 				id: crypto.randomUUID(),
 				goalMapId: input.goalMapId,
+				configId: config.id,
 				name,
 				type: "depth-topic",
 				orderIndex: index,
@@ -191,6 +353,7 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 		created.push({
 			id: row.id,
 			goalMapId: input.goalMapId,
+			configId: config.id,
 			name,
 			type: "depth-topic",
 			orderIndex: index,

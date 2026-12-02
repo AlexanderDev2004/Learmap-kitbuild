@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,10 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import {
+	LEGACY_CONFIG_NAMES,
+	SEGMENT_COLOR_PALETTE,
+} from "@/features/goal-map/lib/map-segment-service";
 import type { Node } from "@/features/learner-map/lib/comparator";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { toast } from "@/lib/error-toast";
@@ -61,6 +64,28 @@ export function SegmentManagerDialog({
 		...GoalMapRpc.listSegments({ goalMapId }),
 		enabled: isOpen,
 	});
+	// The configurations of the map. The service adopts segments that predate
+	// configurations, so the first fetch also repairs legacy data.
+	const { data: configs } = useRpcQuery({
+		...GoalMapRpc.listSegmentConfigs({ goalMapId }),
+		enabled: isOpen,
+	});
+	const [activeConfigId, setActiveConfigId] = useState<string | null>(null);
+	useEffect(() => {
+		if (!isOpen) return;
+		if (activeConfigId && configs?.some((config) => config.id === activeConfigId)) return;
+		setActiveConfigId(configs?.[0]?.id ?? null);
+	}, [isOpen, configs, activeConfigId]);
+
+	const activeConfig =
+		configs?.find((config) => config.id === activeConfigId) ?? configs?.[0] ?? null;
+	// Segments carry their configuration; rows created before the backfill fall
+	// under the map's first configuration so nothing disappears from the list.
+	const configSegments = (segments ?? []).filter((segment) =>
+		segment.configId
+			? segment.configId === activeConfig?.id
+			: activeConfig?.id === configs?.[0]?.id,
+	);
 
 	const invalidate = () => {
 		void queryClient.invalidateQueries({ queryKey: GoalMapRpc.segments() });
@@ -85,7 +110,13 @@ export function SegmentManagerDialog({
 		operation: "auto segment by depth",
 		showSuccess: true,
 		successMessage: "Depth-topic segments generated",
-		onSuccess: invalidate,
+		onSuccess: (created) => {
+			invalidate();
+			// Auto-depth writes into the depth configuration; show the result
+			// instead of leaving the teacher on a different design.
+			const configId = created?.[0]?.configId;
+			if (configId) setActiveConfigId(configId);
+		},
 	});
 
 	const [editing, setEditing] = useState<{
@@ -99,11 +130,16 @@ export function SegmentManagerDialog({
 	const conceptNodes = nodes.filter((n) => n.type === "text");
 
 	const openNew = () => {
+		// A new segment belongs to the configuration on screen, and follows that
+		// configuration's model when it is one of the legacy designs.
 		setEditing({
 			id: null,
-			name: `Segmen ${(segments?.length ?? 0) + 1}`,
-			type: "paragraph",
-			color: SEGMENT_COLOR_PALETTE[(segments?.length ?? 0) % SEGMENT_COLOR_PALETTE.length],
+			name: `Segmen ${configSegments.length + 1}`,
+			type:
+				activeConfig?.name === LEGACY_CONFIG_NAMES["depth-topic"]
+					? "depth-topic"
+					: "paragraph",
+			color: SEGMENT_COLOR_PALETTE[configSegments.length % SEGMENT_COLOR_PALETTE.length],
 			nodeIds: [],
 		});
 	};
@@ -140,14 +176,19 @@ export function SegmentManagerDialog({
 			toast.error("Pilih minimal satu konsep untuk segmen ini");
 			return;
 		}
+		if (!activeConfig) {
+			toast.error("Konfigurasi segmentasi belum siap");
+			return;
+		}
 		saveMutation.mutate({
 			goalMapId,
 			id: editing.id ?? undefined,
 			name: editing.name.trim(),
 			type: editing.type,
+			configId: activeConfig.id,
 			orderIndex: editing.id
 				? (segments?.find((s) => s.id === editing.id)?.orderIndex ?? 0)
-				: (segments?.length ?? 0),
+				: configSegments.length,
 			color: editing.color,
 			nodeIds: editing.nodeIds,
 		});
@@ -179,7 +220,9 @@ export function SegmentManagerDialog({
 				)
 				.map((n) => n.id),
 		}));
-	const importedFrameNames = new Set((segments ?? []).map((s) => s.name.trim().toLowerCase()));
+	const importedFrameNames = new Set(
+		configSegments.map((segment) => segment.name.trim().toLowerCase()),
+	);
 
 	// Segmentation model for imported frames (thesis: Model 1 = paragraph,
 	// Model 2 = depth-topic). Chosen once and applied to every import so a
@@ -187,11 +230,13 @@ export function SegmentManagerDialog({
 	const [importType, setImportType] = useState<SegmentType>("paragraph");
 
 	const importFrame = (frame: FrameInfo) => {
+		if (!activeConfig) return;
 		saveMutation.mutate({
 			goalMapId,
 			name: frame.name,
 			type: importType,
-			orderIndex: segments?.length ?? 0,
+			configId: activeConfig.id,
+			orderIndex: configSegments.length,
 			color: frame.color,
 			nodeIds: frame.nodeIds,
 		});
@@ -321,15 +366,39 @@ export function SegmentManagerDialog({
 					</div>
 				) : (
 					<div className="space-y-4">
+						<div className="space-y-1.5">
+							<span className="text-sm font-medium">Konfigurasi segmentasi</span>
+							<Select
+								value={activeConfig?.id ?? ""}
+								onValueChange={setActiveConfigId}
+							>
+								<SelectTrigger className="w-full">
+									<SelectValue placeholder="Pilih konfigurasi" />
+								</SelectTrigger>
+								<SelectContent>
+									{(configs ?? []).map((config) => (
+										<SelectItem key={config.id} value={config.id}>
+											{config.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<p className="text-muted-foreground text-xs">
+								{(configs ?? []).length} konfigurasi · {configSegments.length}{" "}
+								segmen di konfigurasi ini
+							</p>
+						</div>
+
 						<div className="space-y-2">
-							{(segments ?? []).length === 0 && (
+							{configSegments.length === 0 && (
 								<p className="text-muted-foreground py-4 text-center text-sm">
-									Belum ada segmen. Klik "Add Segment" untuk membuat manual, atau
-									"Auto Depth-Topic" untuk membagi otomatis berdasarkan kedalaman
+									Belum ada segmen di konfigurasi ini. Klik &quot;Add
+									Segment&quot; untuk membuat manual, atau &quot;Auto
+									Depth-Topic&quot; untuk membagi otomatis berdasarkan kedalaman
 									topik.
 								</p>
 							)}
-							{(segments ?? []).map((segment, index) => (
+							{configSegments.map((segment, index) => (
 								<div
 									key={segment.id}
 									className="flex items-center justify-between gap-2 rounded-md border p-3"

@@ -153,6 +153,23 @@ export const assignmentTargets = sqliteTable(
 	],
 );
 
+// Named segmentation designs owned by a Goal Map. A segment belongs to exactly
+// one configuration; the legacy `map_segments.type` is kept during the expand
+// phase so the old model filter keeps working until the contract ticket.
+export const segmentConfigs = sqliteTable(
+	"segment_configs",
+	{
+		id: text("id").primaryKey(),
+		goalMapId: text("goal_map_id")
+			.notNull()
+			.references(() => goalMaps.id, { onDelete: "cascade" }),
+		name: text("name").notNull(),
+		orderIndex: integer("order_index").notNull().default(0),
+		...timestamps,
+	},
+	(table) => [index("segment_configs_goalMapId_idx").on(table.goalMapId)],
+);
+
 export const mapSegments = sqliteTable(
 	"map_segments",
 	{
@@ -160,6 +177,11 @@ export const mapSegments = sqliteTable(
 		goalMapId: text("goal_map_id")
 			.notNull()
 			.references(() => goalMaps.id, { onDelete: "cascade" }),
+		// Configuration this segment belongs to. Null only while a database is
+		// being backfilled; every visible segment ends up attached.
+		configId: text("config_id").references(() => segmentConfigs.id, {
+			onDelete: "cascade",
+		}),
 		name: text("name").notNull(),
 		// "paragraph": teacher groups concepts manually following the reading
 		// text structure. "depth-topic": concepts grouped by hierarchy depth

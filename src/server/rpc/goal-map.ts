@@ -26,6 +26,7 @@ import {
 	SaveSegmentInput,
 	autoSegmentByDepth,
 	deleteSegment,
+	listSegmentConfigs,
 	listSegments,
 	saveSegment,
 } from "@/features/goal-map/lib/map-segment-service";
@@ -174,6 +175,23 @@ export const listSegmentsRpc = createServerFn()
 		),
 	);
 
+export const listSegmentConfigsRpc = createServerFn()
+	.middleware([authMiddleware])
+	.inputValidator((raw) => Schema.decodeUnknownSync(ListSegmentsInput)(raw))
+	.handler(({ data }) =>
+		AppRuntime.runPromise(
+			listSegmentConfigs(data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("listSegmentConfigs"),
+				Effect.tapError(logRpcError("listSegmentConfigs")),
+				Effect.catchAll(logAndReturnError("listSegmentConfigs")),
+				Effect.catchAllDefect(logAndReturnDefect("listSegmentConfigs")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
 export const saveSegmentRpc = createServerFn({ method: "POST" })
 	.middleware([requireRoleMiddleware("teacher", "admin")])
 	.inputValidator((raw) => Schema.decodeUnknownSync(SaveSegmentInput)(raw))
@@ -185,6 +203,7 @@ export const saveSegmentRpc = createServerFn({ method: "POST" })
 				Effect.tapError(logRpcError("saveSegment")),
 				Effect.catchTags({
 					GoalMapNotFoundError: () => Rpc.notFound("Goal map"),
+					SegmentConfigNotFoundError: () => Rpc.notFound("Segment configuration"),
 				}),
 				Effect.catchAll(logAndReturnError("saveSegment")),
 				Effect.catchAllDefect(logAndReturnDefect("saveSegment")),
@@ -264,6 +283,11 @@ export const GoalMapRpc = {
 			mutationFn: (data: UpdateMaterialInput) => updateMaterialRpc({ data }),
 		}),
 	segments: () => [...GoalMapRpc.goalMap(), "segments"],
+	listSegmentConfigs: (data: ListSegmentsInput) =>
+		queryOptions({
+			queryKey: [...GoalMapRpc.segments(), "configs", data.goalMapId],
+			queryFn: () => listSegmentConfigsRpc({ data }),
+		}),
 	listSegments: (data: ListSegmentsInput) =>
 		queryOptions({
 			queryKey: [...GoalMapRpc.segments(), data.goalMapId],
