@@ -82,3 +82,37 @@ designs; that is intentional so nobody loses access.
   and repopulate the column before running the old build.
 
 Do not run `drizzle-kit push` between `backup` and `contract`.
+
+## Follow-up 0014: frame_polygon
+
+The free-form Pen frames need one more additive column:
+`map_segments.frame_polygon` (nullable JSON text). Production still predates
+Drizzle's migration history, so **do not run `drizzle-kit migrate` or
+`drizzle-kit push`** there. `drizzle/0014_good_genesis.sql` remains the
+canonical migration for fresh/local/CI databases; production uses the targeted
+script below.
+
+Run from the repository root with `.env.prod`:
+
+```bash
+# 1. Read-only: check the column and current segment counts.
+vpx tsx --env-file=.env.prod scripts/prod/frame-polygon-migration.ts audit
+
+# 2. Full logical backup (reuses the existing backup command).
+vpx tsx --env-file=.env.prod scripts/prod/segmentation-migration.ts backup
+
+# 3. Add the nullable column. Dry run without --apply.
+vpx tsx --env-file=.env.prod scripts/prod/frame-polygon-migration.ts expand --apply
+
+# 4. Assert the column exists and the existing rows are intact.
+vpx tsx --env-file=.env.prod scripts/prod/frame-polygon-migration.ts verify
+```
+
+Then build and deploy the Worker. Applying the column before the Worker is
+backward-compatible: the old Worker ignores it. After deploy, smoke-test the
+teacher segment panel and draw one Pen frame, then reload the editor to confirm
+the polygon persists.
+
+There is no contract phase. The column is nullable and safe to leave in place
+on rollback; the old Worker ignores it. Remove it only after the new Worker has
+been rolled back and the backup is no longer needed.
