@@ -10,6 +10,8 @@ type SegmentFrameNodeData = {
 	color: string;
 	/** Vertical px offset so headers of overlapping frames never collide. */
 	headerOffset?: number;
+	/** Show resize handles for a draft frame without selecting it. */
+	showResizer?: boolean;
 	/** Optional diagnosis badge shown next to the label (Analyzer view). */
 	verdict?: { text: string; tone: SegmentVerdictTone };
 	onDelete?: () => void;
@@ -50,7 +52,7 @@ function SegmentFrameNodeComponent({
 				style={{ visibility: "hidden", left: 0, top: 0, width: 1, height: 1 }}
 			/>
 			<NodeResizer
-				isVisible={!!selected}
+				isVisible={!!selected || !!data?.showResizer}
 				minWidth={160}
 				minHeight={100}
 				lineStyle={{ borderColor: color }}

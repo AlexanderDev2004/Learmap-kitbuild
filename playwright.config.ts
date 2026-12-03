@@ -13,7 +13,7 @@ export default defineConfig({
 		trace: "on-first-retry",
 	},
 	projects: [
-		{ name: "setup", testMatch: "**/*.setup.ts" },
+		{ name: "setup", testMatch: "**/*.setup.ts", fullyParallel: false },
 		{
 			name: "chromium",
 			use: { ...devices["Desktop Chrome"] },
@@ -30,9 +30,11 @@ export default defineConfig({
 	webServer: {
 		command: "vp dev --port 5174",
 		url: "http://localhost:5174",
+		timeout: 120_000,
 		reuseExistingServer: true,
 		env: {
 			VITE_DISABLE_REACT_SCAN: "true",
+			VITE_DISABLE_DEVTOOLS: "true",
 			SITE_URL: "http://localhost:5174",
 			BETTER_AUTH_URL: "http://localhost:5174",
 			BETTER_AUTH_RATE_LIMIT_ENABLED: "false",

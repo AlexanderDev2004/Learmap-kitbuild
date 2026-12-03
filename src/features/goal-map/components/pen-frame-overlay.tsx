@@ -2,10 +2,11 @@ import { useReactFlow, useViewport } from "@xyflow/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import type { FramePoint } from "@/features/goal-map/lib/frame-polygon";
 
 export type PenFrameOverlayProps = {
-	/** Called with the drawn outline in flow coordinates once the pen closes. */
+	/** Called with the drawn outline in flow coordinates once the user confirms. */
 	onComplete: (points: FramePoint[]) => void;
 	onCancel: () => void;
 };
@@ -23,6 +24,10 @@ const ACCENT = "#2563eb";
  * the cursor, and the shape closes on a double click, a click on its first
  * point, or Enter. Escape cancels.
  *
+ * A closed outline is never committed immediately: the user must press OK,
+ * which hands the points to the editor to become a segment. Cancel discards
+ * the drawing and leaves Pen mode.
+ *
  * Points are kept in flow coordinates, so the preview draws through the same
  * viewport transform as the canvas and stays aligned while the map is panned or
  * zoomed (the pointer layer itself still blocks panning while drawing).
@@ -32,6 +37,7 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 	const { x, y, zoom } = useViewport();
 	const [points, setPoints] = useState<FramePoint[]>([]);
 	const [cursor, setCursor] = useState<FramePoint | null>(null);
+	const [closed, setClosed] = useState(false);
 
 	const toFlow = useCallback(
 		(event: { clientX: number; clientY: number }): FramePoint =>
@@ -40,6 +46,12 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 	);
 
 	const finish = useCallback(() => {
+		if (points.length < MIN_POINTS) return;
+		setClosed(true);
+		setCursor(null);
+	}, [points.length]);
+
+	const confirm = useCallback(() => {
 		if (points.length < MIN_POINTS) return;
 		onComplete(points);
 	}, [points, onComplete]);
@@ -51,15 +63,19 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 				onCancel();
 			} else if (event.key === "Enter") {
 				event.preventDefault();
-				finish();
+				if (closed) {
+					confirm();
+				} else {
+					finish();
+				}
 			}
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [finish, onCancel]);
+	}, [closed, confirm, finish, onCancel]);
 
 	const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-		if (event.button !== 0) return;
+		if (event.button !== 0 || closed) return;
 		event.preventDefault();
 		const point = toFlow(event);
 
@@ -83,15 +99,21 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 	};
 
 	const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (closed) return;
 		setCursor(toFlow(event));
 	};
 
-	const handleDoubleClick = () => finish();
+	const handleDoubleClick = () => {
+		if (!closed) finish();
+	};
 
 	const outline = points.map((point) => `${point.x},${point.y}`).join(" ");
 	const first = points[0];
 	const last = points[points.length - 1];
 	const canClose = points.length >= MIN_POINTS;
+	const stopCanvasGesture = (event: ReactPointerEvent<HTMLDivElement>) => {
+		event.stopPropagation();
+	};
 
 	return (
 		<div
@@ -114,7 +136,7 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 							strokeLinejoin="round"
 						/>
 					)}
-					{last && cursor && (
+					{last && cursor && !closed && (
 						<line
 							x1={last.x}
 							y1={last.y}
@@ -125,7 +147,7 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 							strokeDasharray={`${5 / zoom} ${4 / zoom}`}
 						/>
 					)}
-					{canClose && cursor && first && (
+					{canClose && cursor && first && !closed && (
 						<line
 							x1={cursor.x}
 							y1={cursor.y}
@@ -151,16 +173,35 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 				</g>
 			</svg>
 
-			<div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border bg-background/95 px-3 py-1.5 text-center text-xs shadow-lg">
-				<span className="font-medium">
-					{points.length < MIN_POINTS
-						? `Klik untuk menambah titik (minimal ${MIN_POINTS})`
-						: "Klik titik pertama atau Enter untuk menutup frame"}
+			<div
+				className="absolute top-16 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-lg border bg-background/95 px-3 py-1.5 text-xs shadow-lg"
+				onPointerDown={stopCanvasGesture}
+				onDoubleClick={(event) => event.stopPropagation()}
+			>
+				<span className="text-center">
+					<span className="font-medium">
+						{closed
+							? "Frame siap disimpan"
+							: points.length < MIN_POINTS
+								? `Klik untuk menambah titik (minimal ${MIN_POINTS})`
+								: "Tutup dengan klik titik pertama/Enter, atau tekan OK"}
+					</span>
+					<span className="text-muted-foreground">
+						{" "}
+						· {points.length} titik · Esc untuk batal
+					</span>
 				</span>
-				<span className="text-muted-foreground">
-					{" "}
-					· {points.length} titik · Esc untuk batal
-				</span>
+				<Button
+					size="sm"
+					className="h-7 px-3 text-xs"
+					onClick={confirm}
+					disabled={!canClose}
+				>
+					OK
+				</Button>
+				<Button size="sm" variant="outline" className="h-7 px-3 text-xs" onClick={onCancel}>
+					Cancel
+				</Button>
 			</div>
 		</div>
 	);

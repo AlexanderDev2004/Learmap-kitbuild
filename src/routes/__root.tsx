@@ -18,6 +18,7 @@ interface MyRouterContext {
 
 const isDev = import.meta.env.DEV;
 const disableReactScan = import.meta.env.VITE_DISABLE_REACT_SCAN === "true";
+const disableDevtools = import.meta.env.VITE_DISABLE_DEVTOOLS === "true";
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
 	head: () => ({
@@ -63,7 +64,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 					<RouteProgress />
 					{children}
 					<Toaster position="top-right" richColors />
-					{isDev && <DevTools />}
+					{isDev && !disableDevtools && <DevTools />}
 				</ProgressProvider>
 				<Scripts />
 			</body>

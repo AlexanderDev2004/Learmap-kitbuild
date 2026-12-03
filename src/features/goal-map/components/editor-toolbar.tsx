@@ -254,10 +254,14 @@ function EditorToolbarImpl({
 
 			<ToolbarButton
 				icon={PenTool}
-				label="Pen: draw a free-form frame around nodes"
+				label={
+					penMode
+						? "Pen aktif — gunakan OK/Cancel di canvas"
+						: "Pen: gambar segmen bebas di sekitar node"
+				}
 				onClick={onTogglePen}
 				variant={penMode ? "default" : "ghost"}
-				ariaLabel="Draw a free-form frame"
+				ariaLabel="Gambar segmen bebas"
 				handle={tooltipHandle}
 			/>
 
@@ -402,7 +406,7 @@ function EditorToolbarImpl({
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={onTogglePen}>
 						<PenTool className="size-4 mr-2" />
-						{penMode ? "Cancel Pen" : "Draw Frame (Pen)"}
+						{penMode ? "Pen aktif (OK/Cancel di canvas)" : "Draw Segment (Pen)"}
 					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={onDelete} className="text-destructive">

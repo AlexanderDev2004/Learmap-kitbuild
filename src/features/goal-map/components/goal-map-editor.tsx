@@ -4,9 +4,11 @@ import { useMachine } from "@xstate/react";
 import type { Connection, NodeMouseHandler } from "@xyflow/react";
 import { applyEdgeChanges, applyNodeChanges, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Suspense, useCallback, useEffect, useMemo, useState, lazy } from "react";
+import { PanelRight } from "lucide-react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, lazy } from "react";
 
 import "@xyflow/react/dist/style.css";
+import { Button } from "@/components/ui/button";
 import {
 	Select,
 	SelectContent,
@@ -20,6 +22,11 @@ import { EditorToolbar } from "@/features/goal-map/components/editor-toolbar";
 import { PenFrameOverlay } from "@/features/goal-map/components/pen-frame-overlay";
 import { SaveDialog, WarningsPanel } from "@/features/goal-map/components/save-dialog";
 import { SegmentManagerDialog } from "@/features/goal-map/components/segment-manager-dialog";
+import {
+	SegmentQuickPanel,
+	type PendingSegmentView,
+	type SegmentConflictView,
+} from "@/features/goal-map/components/segment-quick-panel";
 import { useSaveDialog } from "@/features/goal-map/hooks/use-save-dialog";
 import {
 	activeSegmentConfigIdAtom,
@@ -39,7 +46,17 @@ import {
 	type FramePoint,
 } from "@/features/goal-map/lib/frame-polygon";
 import { goalMapMachine } from "@/features/goal-map/lib/goal-map.machine";
-import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import {
+	SEGMENT_COLOR_PALETTE,
+	type MapSegmentOutput,
+} from "@/features/goal-map/lib/map-segment-service";
+import {
+	buildConnectorEndpoints,
+	computeAutoLinkIds,
+	frameBoundsForNodes,
+	resolveLinkIds,
+	type FrameBounds,
+} from "@/features/goal-map/lib/segment-draft";
 import {
 	DEFAULT_COLOR,
 	getColorByValue,
@@ -49,6 +66,7 @@ import { ConceptMapCanvas } from "@/features/kit/components/concept-map-canvas";
 import { SearchNodesPanel } from "@/features/kit/components/search-nodes-panel";
 import { getLayoutedElements } from "@/features/kit/lib/layout";
 import type { Node, Edge } from "@/features/learner-map/lib/comparator";
+import { isError } from "@/hooks/use-rpc-error";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { useStableSerializedValue } from "@/hooks/use-stable-serialized-value";
 import { toast } from "@/lib/error-toast";
@@ -69,6 +87,29 @@ const routeApi = getRouteApi("/dashboard/goal-map/$goalMapId");
 
 /** Gap between a pen-drawn outline and its frame box, in flow px. */
 const PEN_FRAME_PADDING = 12;
+
+type SegmentDraftState = {
+	id: string | null;
+	name: string;
+	color: string;
+	conceptIds: string[];
+	linkOverrides: Record<string, boolean>;
+	manualFrame: FrameBounds | null;
+};
+
+type PendingSegmentState = {
+	name: string;
+	color: string;
+	nodeIds: string[];
+	frameBounds: FrameBounds | null;
+};
+
+type SegmentConflictState = {
+	nodeId: string;
+	segmentId: string;
+	segmentName: string;
+	pendingIndex?: number;
+};
 
 export function GoalMapEditor() {
 	const { getViewport, getNodes, zoomIn, zoomOut, fitView, setCenter } = useReactFlow();
@@ -122,6 +163,13 @@ export function GoalMapEditor() {
 
 	const [segmentsOpen, setSegmentsOpen] = useState(false);
 	const [penMode, setPenMode] = useState(false);
+	const [segmentPanelOpen, setSegmentPanelOpen] = useState(
+		() => typeof window === "undefined" || window.innerWidth >= 1024,
+	);
+	const [segmentDraft, setSegmentDraft] = useState<SegmentDraftState | null>(null);
+	const [pendingSegments, setPendingSegments] = useState<PendingSegmentState[]>([]);
+	const [segmentConflict, setSegmentConflict] = useState<SegmentConflictState | null>(null);
+	const [savingSegments, setSavingSegments] = useState(false);
 
 	// â”€â”€ Student review mode â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	// Preview of exactly what the student sees in the learner-map editor: no
@@ -191,7 +239,21 @@ export function GoalMapEditor() {
 		showSuccess: true,
 		successMessage: "Segment updated",
 		onSuccess: () => {
-			void queryClient.invalidateQueries({ queryKey: GoalMapRpc.segments() });
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
+			});
+		},
+	});
+
+	// The quick panel batches several drafts; show one success toast after all
+	// mutations finish instead of one per segment.
+	const saveSegmentsMutation = useRpcMutation(GoalMapRpc.saveSegment(), {
+		operation: "save segments",
+		showSuccess: false,
+		onSuccess: () => {
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
+			});
 		},
 	});
 
@@ -230,13 +292,63 @@ export function GoalMapEditor() {
 
 	const [selectedIdSet, setSelectedIdSet] = useState<Set<string>>(() => new Set());
 
+	const connectorEndpoints = useMemo(
+		() => buildConnectorEndpoints(stableNodes, stableEdges),
+		[stableNodes, stableEdges],
+	);
+	const segmentOwnerByNodeId = useMemo(() => {
+		const owners = new Map<string, MapSegmentOutput>();
+		for (const segment of activeSegments) {
+			if (segmentDraft?.id && segment.id === segmentDraft.id) continue;
+			for (const nodeId of segment.nodeIds) owners.set(nodeId, segment);
+		}
+		return owners;
+	}, [activeSegments, segmentDraft?.id]);
+	const autoDraftLinkIds = useMemo(
+		() => computeAutoLinkIds(segmentDraft?.conceptIds ?? [], connectorEndpoints),
+		[segmentDraft?.conceptIds, connectorEndpoints],
+	);
+	const draftLinkIds = useMemo(
+		() => resolveLinkIds(autoDraftLinkIds, segmentDraft?.linkOverrides ?? {}),
+		[autoDraftLinkIds, segmentDraft?.linkOverrides],
+	);
+	const draftNodeIds = useMemo(
+		() => [...(segmentDraft?.conceptIds ?? []), ...draftLinkIds],
+		[segmentDraft?.conceptIds, draftLinkIds],
+	);
+	const draftFrameBounds = useMemo(() => {
+		if (!segmentDraft) return null;
+		if (segmentDraft.manualFrame) return segmentDraft.manualFrame;
+		if (draftNodeIds.length === 0) return null;
+		return frameBoundsForNodes(draftNodeIds, getNodes(), 28, 28);
+	}, [segmentDraft, draftNodeIds, getNodes]);
+	const draftSelectedNodeIds = useMemo(() => new Set(draftNodeIds), [draftNodeIds]);
+	const segmentNodeLabel = useCallback(
+		(nodeId: string) => {
+			const node = stableNodes.find((candidate) => candidate.id === nodeId);
+			const label = (node?.data as { label?: unknown } | undefined)?.label;
+			return typeof label === "string" && label.trim() ? label : nodeId;
+		},
+		[stableNodes],
+	);
+
+	useEffect(() => {
+		// A draft belongs to the configuration on screen. Switching configuration
+		// discards unsaved drafts instead of silently moving them to another design.
+		setSegmentDraft(null);
+		setPendingSegments([]);
+		setSegmentConflict(null);
+	}, [activeConfig?.id]);
+
 	// Segment frames persist their dragged/resized bounds to the segment
 	// record when the gesture ends (see onNodesChange frame handling below).
 	const saveFrameMutation = useRpcMutation(GoalMapRpc.saveSegment(), {
 		operation: "save segment frame",
 		showSuccess: false,
 		onSuccess: () => {
-			void queryClient.invalidateQueries({ queryKey: GoalMapRpc.segments() });
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
+			});
 		},
 	});
 
@@ -247,9 +359,15 @@ export function GoalMapEditor() {
 		showSuccess: true,
 		successMessage: "Segment deleted",
 		onSuccess: () => {
-			void queryClient.invalidateQueries({ queryKey: GoalMapRpc.segments() });
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
+			});
 		},
 	});
+	// The mutation result object changes every render, so frame nodes read it
+	// through a ref instead of rebuilding whenever mutation state updates.
+	const deleteFrameMutationRef = useRef(deleteFrameMutation);
+	deleteFrameMutationRef.current = deleteFrameMutation;
 
 	const persistFrameBounds = useCallback(
 		(segmentId: string, bounds: { x: number; y: number; w: number; h: number }) => {
@@ -292,6 +410,65 @@ export function GoalMapEditor() {
 				c: import("@xyflow/react").NodeChange<Node>,
 			): c is import("@xyflow/react").NodeChange<Node> & { id: string } =>
 				"id" in c && typeof c.id === "string" && c.id.startsWith("segment-frame-");
+			const isDraftFrameChange = (
+				c: import("@xyflow/react").NodeChange<Node>,
+			): c is import("@xyflow/react").NodeChange<Node> & { id: string } =>
+				"id" in c && c.id === "segment-draft";
+			const draftFrameChanges = changes.filter(
+				(c) => c.type !== "select" && isDraftFrameChange(c),
+			);
+
+			// The draft frame is local until Simpan. Drag/resize updates its bounds;
+			// initial measurement changes are ignored so auto-fit stays live.
+			if (draftFrameChanges.length > 0) {
+				setSegmentDraft((prev) => {
+					if (!prev) return prev;
+					const frameNode = getNodes().find((node) => node.id === "segment-draft");
+					const width =
+						typeof frameNode?.style?.width === "number"
+							? frameNode.style.width
+							: Number.parseFloat(String(frameNode?.style?.width ?? "")) ||
+								frameNode?.measured?.width ||
+								200;
+					const height =
+						typeof frameNode?.style?.height === "number"
+							? frameNode.style.height
+							: Number.parseFloat(String(frameNode?.style?.height ?? "")) ||
+								frameNode?.measured?.height ||
+								140;
+					const current = prev.manualFrame ?? {
+						x: frameNode?.position.x ?? 0,
+						y: frameNode?.position.y ?? 0,
+						w: width,
+						h: height,
+					};
+					let next = current;
+					let changed = false;
+					for (const change of draftFrameChanges) {
+						if (
+							change.type === "position" &&
+							change.position &&
+							change.dragging !== undefined
+						) {
+							next = { ...next, x: change.position.x, y: change.position.y };
+							changed = true;
+						} else if (
+							change.type === "dimensions" &&
+							change.dimensions &&
+							change.resizing !== undefined
+						) {
+							next = {
+								...next,
+								w: change.dimensions.width ?? next.w,
+								h: change.dimensions.height ?? next.h,
+							};
+							changed = true;
+						}
+					}
+					return changed ? { ...prev, manualFrame: next } : prev;
+				});
+			}
+
 			const frameChanges = changes.filter((c) => c.type !== "select" && isFrameChange(c));
 
 			// Frame moves/resizes update local bounds state (not the machine);
@@ -324,12 +501,14 @@ export function GoalMapEditor() {
 				});
 			}
 
-			const other = changes.filter((c) => c.type !== "select" && !isFrameChange(c));
+			const other = changes.filter(
+				(c) => c.type !== "select" && !isFrameChange(c) && !isDraftFrameChange(c),
+			);
 			if (other.length === 0) return;
 			const next = applyNodeChanges(other, stableNodes);
 			send({ type: "SET_NODES", nodes: next });
 		},
-		[stableNodes, send, persistFrameBounds],
+		[stableNodes, send, persistFrameBounds, getNodes],
 	);
 
 	const onEdgesChange = useCallback(
@@ -450,6 +629,9 @@ export function GoalMapEditor() {
 	);
 
 	const handleDeleteSelected = useCallback(() => {
+		// While a quick-panel draft is open, Delete must not remove map nodes;
+		// the panel chips are the safe way to remove a concept from the draft.
+		if (segmentDraft) return;
 		// A selected frame is never destroyed outright: Delete releases its
 		// member nodes (same as Unframe) so they never lose their positions.
 		const selectedGroups = new Set(
@@ -503,7 +685,7 @@ export function GoalMapEditor() {
 			for (const id of selectedGroups) next.delete(id);
 			return next;
 		});
-	}, [stableNodes, stableEdges, selectedIdSet, send]);
+	}, [stableNodes, stableEdges, selectedIdSet, send, segmentDraft]);
 
 	const selectNode = useCallback(
 		(nodeId: string) => {
@@ -617,7 +799,7 @@ export function GoalMapEditor() {
 							)
 						)
 							return;
-						deleteFrameMutation.mutate({ id: segment.id });
+						deleteFrameMutationRef.current.mutate({ id: segment.id });
 					},
 				},
 				draggable: true,
@@ -633,6 +815,32 @@ export function GoalMapEditor() {
 	// Selection lives in local state (selectedIdSet) and is injected into the
 	// canvas nodes; the machine keeps nodes selection-free for a clean undo
 	// history and saved JSON.
+	const draftFrameNode = useMemo(() => {
+		if (!segmentDraft || !draftFrameBounds) return null;
+		return {
+			id: "segment-draft",
+			type: "segmentFrame",
+			zIndex: -1,
+			position: { x: draftFrameBounds.x, y: draftFrameBounds.y },
+			style: { width: draftFrameBounds.w, height: draftFrameBounds.h },
+			width: draftFrameBounds.w,
+			height: draftFrameBounds.h,
+			measured: { width: draftFrameBounds.w, height: draftFrameBounds.h },
+			// The resizer is visible without selecting the frame; selecting it
+			// would put the frame above concept/link nodes and swallow their clicks.
+			selected: false,
+			data: {
+				label: segmentDraft.name.trim() || "Segmen baru",
+				color: segmentDraft.color,
+				showResizer: true,
+			},
+			draggable: true,
+			selectable: false,
+			deletable: false,
+			connectable: false,
+		} as Node;
+	}, [segmentDraft, draftFrameBounds]);
+
 	const canvasNodes = useMemo(() => {
 		// Review mode renders exactly the student's view: segment frames are
 		// gone and only the active segment's concepts remain (presentation
@@ -640,13 +848,52 @@ export function GoalMapEditor() {
 		if (reviewMode) {
 			return stableNodes.filter((n) => !reviewHiddenIds.has(n.id));
 		}
+		const editingFrameId = segmentDraft?.id ? `segment-frame-${segmentDraft.id}` : null;
 		return [
-			...stableNodes.map((n) => (selectedIdSet.has(n.id) ? { ...n, selected: true } : n)),
-			...segmentFrameNodes.map((n) =>
-				selectedIdSet.has(n.id) ? { ...n, selected: true } : n,
-			),
+			...stableNodes.map((n) => {
+				if (segmentDraft) {
+					const draftSelected = draftSelectedNodeIds.has(n.id);
+					return {
+						...n,
+						// Draft membership is rendered as an outline, not React Flow
+						// selection. Keeping it out of React Flow's selection state avoids
+						// a controlled select/deselect loop when the draft closes.
+						selected: false,
+						selectable: false,
+						style: draftSelected
+							? {
+									...n.style,
+									outline: "2px solid var(--primary)",
+									outlineOffset: 2,
+									borderRadius: 8,
+								}
+							: n.style,
+					};
+				}
+				return selectedIdSet.has(n.id) ? { ...n, selected: true } : n;
+			}),
+			...segmentFrameNodes
+				.filter((n) => n.id !== editingFrameId)
+				.map((n) => {
+					const selected = selectedIdSet.has(n.id);
+					return segmentDraft
+						? { ...n, selected: false, selectable: false }
+						: selected
+							? { ...n, selected: true }
+							: n;
+				}),
+			...(draftFrameNode ? [draftFrameNode] : []),
 		];
-	}, [stableNodes, selectedIdSet, segmentFrameNodes, reviewMode, reviewHiddenIds]);
+	}, [
+		stableNodes,
+		selectedIdSet,
+		segmentFrameNodes,
+		reviewMode,
+		reviewHiddenIds,
+		segmentDraft,
+		draftSelectedNodeIds,
+		draftFrameNode,
+	]);
 	const canvasEdges = useMemo(() => {
 		if (reviewMode && reviewHiddenIds.size > 0) {
 			return stableEdges.filter(
@@ -715,6 +962,389 @@ export function GoalMapEditor() {
 		[stableNodes, send, segments, saveSegmentMutation, goalMapId],
 	);
 
+	const startSegmentDraft = useCallback(() => {
+		if (!activeConfig) return;
+		const index = activeSegments.length + pendingSegments.length;
+		setSegmentDraft({
+			id: null,
+			name: `Segmen ${index + 1}`,
+			color: SEGMENT_COLOR_PALETTE[index % SEGMENT_COLOR_PALETTE.length],
+			conceptIds: [],
+			linkOverrides: {},
+			manualFrame: null,
+		});
+		setSegmentConflict(null);
+		setSelectedIdSet(new Set());
+		setSegmentPanelOpen(true);
+	}, [activeConfig, activeSegments.length, pendingSegments.length]);
+
+	const cancelSegmentDraft = useCallback(() => {
+		setSegmentDraft(null);
+		setSegmentConflict(null);
+	}, []);
+
+	const changeDraftName = useCallback((name: string) => {
+		setSegmentDraft((prev) => (prev ? { ...prev, name } : prev));
+	}, []);
+
+	const changeDraftColor = useCallback((color: string) => {
+		setSegmentDraft((prev) => (prev ? { ...prev, color } : prev));
+	}, []);
+
+	const removeDraftConcept = useCallback((nodeId: string) => {
+		setSegmentDraft((prev) =>
+			prev
+				? {
+						...prev,
+						conceptIds: prev.conceptIds.filter((id) => id !== nodeId),
+						manualFrame: null,
+					}
+				: prev,
+		);
+	}, []);
+
+	const toggleDraftConcept = useCallback(
+		(nodeId: string) => {
+			if (!segmentDraft) return;
+			if (segmentDraft.conceptIds.includes(nodeId)) {
+				removeDraftConcept(nodeId);
+				setSegmentConflict(null);
+				return;
+			}
+			const pendingIndex = pendingSegments.findIndex((item) => item.nodeIds.includes(nodeId));
+			if (pendingIndex >= 0) {
+				setSegmentConflict({
+					nodeId,
+					segmentId: "pending",
+					segmentName: pendingSegments[pendingIndex].name,
+					pendingIndex,
+				});
+				return;
+			}
+			const owner = segmentOwnerByNodeId.get(nodeId);
+			if (owner) {
+				setSegmentConflict({
+					nodeId,
+					segmentId: owner.id,
+					segmentName: owner.name,
+				});
+				return;
+			}
+			setSegmentDraft((prev) =>
+				prev
+					? {
+							...prev,
+							conceptIds: [...prev.conceptIds, nodeId],
+							manualFrame: null,
+						}
+					: prev,
+			);
+			setSegmentConflict(null);
+		},
+		[segmentDraft, segmentOwnerByNodeId, removeDraftConcept, pendingSegments],
+	);
+
+	const toggleDraftLink = useCallback(
+		(nodeId: string) => {
+			if (!segmentDraft) return;
+			const endpoints = connectorEndpoints.get(nodeId);
+			if (!endpoints || endpoints.length < 2) {
+				toast.error("Link ini belum menghubungkan dua konsep");
+				return;
+			}
+			const included = draftLinkIds.has(nodeId);
+			setSegmentDraft((prev) =>
+				prev
+					? {
+							...prev,
+							linkOverrides: {
+								...prev.linkOverrides,
+								[nodeId]: !included,
+							},
+							manualFrame: null,
+						}
+					: prev,
+			);
+		},
+		[segmentDraft, connectorEndpoints, draftLinkIds],
+	);
+
+	const removeDraftLink = useCallback((nodeId: string) => {
+		setSegmentDraft((prev) =>
+			prev
+				? {
+						...prev,
+						linkOverrides: { ...prev.linkOverrides, [nodeId]: false },
+						manualFrame: null,
+					}
+				: prev,
+		);
+	}, []);
+
+	const resolveSegmentConflict = useCallback(
+		(move: boolean) => {
+			if (!segmentConflict) return;
+			if (move) {
+				if (segmentConflict.pendingIndex !== undefined) {
+					setPendingSegments((prev) =>
+						prev.flatMap((item, index) => {
+							if (index !== segmentConflict.pendingIndex) return [item];
+							const nodeIds = item.nodeIds.filter(
+								(id) => id !== segmentConflict.nodeId,
+							);
+							return nodeIds.length > 0 ? [{ ...item, nodeIds }] : [];
+						}),
+					);
+				}
+				setSegmentDraft((prev) =>
+					prev
+						? {
+								...prev,
+								conceptIds: prev.conceptIds.includes(segmentConflict.nodeId)
+									? prev.conceptIds
+									: [...prev.conceptIds, segmentConflict.nodeId],
+								manualFrame: null,
+							}
+						: prev,
+				);
+			}
+			setSegmentConflict(null);
+		},
+		[segmentConflict],
+	);
+
+	const addPendingSegment = useCallback(() => {
+		if (!segmentDraft) return;
+		if (!segmentDraft.name.trim()) {
+			toast.error("Nama segmen wajib diisi");
+			return;
+		}
+		if (draftNodeIds.length === 0) {
+			toast.error("Pilih minimal satu konsep untuk segmen ini");
+			return;
+		}
+		setPendingSegments((prev) => [
+			...prev,
+			{
+				name: segmentDraft.name.trim(),
+				color: segmentDraft.color,
+				nodeIds: [...draftNodeIds],
+				frameBounds: draftFrameBounds,
+			},
+		]);
+		setSegmentDraft(null);
+		setSegmentConflict(null);
+	}, [segmentDraft, draftNodeIds, draftFrameBounds]);
+
+	const editSegmentInPanel = useCallback(
+		(segment: MapSegmentOutput) => {
+			const textIds = new Set(
+				stableNodes.filter((node) => node.type === "text").map((node) => node.id),
+			);
+			const conceptIds = segment.nodeIds.filter((nodeId) => textIds.has(nodeId));
+			const autoLinks = computeAutoLinkIds(conceptIds, connectorEndpoints);
+			const overrides: Record<string, boolean> = {};
+			// Preserve exactly which connectors this segment already owns, even
+			// when one endpoint is no longer selected or the link is unconnected.
+			for (const nodeId of segment.nodeIds) {
+				if (stableNodes.some((node) => node.id === nodeId && node.type === "connector")) {
+					overrides[nodeId] = true;
+				}
+			}
+			for (const connectorId of connectorEndpoints.keys()) {
+				if (segment.nodeIds.includes(connectorId)) continue;
+				if (autoLinks.has(connectorId)) overrides[connectorId] = false;
+			}
+			setSegmentDraft({
+				id: segment.id,
+				name: segment.name,
+				color: segment.color ?? SEGMENT_COLOR_PALETTE[0],
+				conceptIds,
+				linkOverrides: overrides,
+				manualFrame: segment.frameBounds,
+			});
+			setSegmentConflict(null);
+			setSegmentPanelOpen(true);
+		},
+		[stableNodes, connectorEndpoints],
+	);
+
+	const deleteSegmentFromPanel = useCallback(
+		(segment: MapSegmentOutput) => {
+			if (!window.confirm(`Hapus segmen "${segment.name}"? Konsepnya tetap ada di peta.`)) {
+				return;
+			}
+			if (segmentDraft?.id === segment.id) cancelSegmentDraft();
+			deleteFrameMutation.mutate({ id: segment.id });
+		},
+		[segmentDraft?.id, cancelSegmentDraft, deleteFrameMutation],
+	);
+
+	const focusSegment = useCallback(
+		(segment: MapSegmentOutput) => {
+			setSelectedIdSet(new Set([`segment-frame-${segment.id}`, ...segment.nodeIds]));
+			const targets =
+				segment.nodeIds.length > 0 ? segment.nodeIds : [`segment-frame-${segment.id}`];
+			void fitView({
+				nodes: targets.map((id) => ({ id })),
+				padding: 0.2,
+				duration: 300,
+			});
+		},
+		[fitView],
+	);
+
+	const reorderSegment = useCallback(
+		async (segment: MapSegmentOutput, direction: "up" | "down") => {
+			const sorted = [...activeSegments].sort((a, b) => a.orderIndex - b.orderIndex);
+			const index = sorted.findIndex((item) => item.id === segment.id);
+			const neighbor = sorted[index + (direction === "up" ? -1 : 1)];
+			if (index < 0 || !neighbor) return;
+
+			setSavingSegments(true);
+			try {
+				const results = await Promise.all([
+					saveSegmentsMutation.mutateAsync({
+						goalMapId,
+						id: segment.id,
+						name: segment.name,
+						configId: segment.configId,
+						orderIndex: neighbor.orderIndex,
+						color: segment.color ?? undefined,
+						nodeIds: [...segment.nodeIds],
+					}),
+					saveSegmentsMutation.mutateAsync({
+						goalMapId,
+						id: neighbor.id,
+						name: neighbor.name,
+						configId: neighbor.configId,
+						orderIndex: segment.orderIndex,
+						color: neighbor.color ?? undefined,
+						nodeIds: [...neighbor.nodeIds],
+					}),
+				]);
+				if (results.some((result) => isError(result))) return;
+				toast.success("Urutan segmen diperbarui");
+			} catch {
+				// useRpcMutation already surfaced the error.
+			} finally {
+				setSavingSegments(false);
+			}
+		},
+		[activeSegments, goalMapId, saveSegmentsMutation],
+	);
+
+	const savePanelSegments = useCallback(async () => {
+		if (!activeConfig) {
+			toast.error("Konfigurasi segmentasi belum siap");
+			return;
+		}
+		if (segmentDraft && !segmentDraft.name.trim()) {
+			toast.error("Nama segmen wajib diisi");
+			return;
+		}
+
+		const items: Array<{
+			id?: string;
+			name: string;
+			color: string;
+			orderIndex: number;
+			nodeIds: string[];
+			frameBounds: FrameBounds | null;
+		}> = [];
+
+		pendingSegments.forEach((item, index) => {
+			items.push({
+				name: item.name,
+				color: item.color,
+				orderIndex: activeSegments.length + index,
+				nodeIds: item.nodeIds,
+				frameBounds: item.frameBounds,
+			});
+		});
+
+		if (segmentDraft && draftNodeIds.length > 0) {
+			const existing = segmentDraft.id
+				? activeSegments.find((segment) => segment.id === segmentDraft.id)
+				: null;
+			items.push({
+				id: segmentDraft.id ?? undefined,
+				name: segmentDraft.name.trim(),
+				color: segmentDraft.color,
+				orderIndex: existing?.orderIndex ?? activeSegments.length + pendingSegments.length,
+				nodeIds: [...draftNodeIds],
+				frameBounds: draftFrameBounds,
+			});
+		}
+
+		if (items.length === 0) {
+			toast.error("Pilih minimal satu konsep untuk segmen ini");
+			return;
+		}
+
+		setSavingSegments(true);
+		try {
+			for (const item of items) {
+				const result = await saveSegmentsMutation.mutateAsync({
+					goalMapId,
+					id: item.id,
+					name: item.name,
+					configId: activeConfig.id,
+					orderIndex: item.orderIndex,
+					color: item.color,
+					nodeIds: item.nodeIds,
+					frameBounds: item.frameBounds,
+				});
+				if (isError(result)) return;
+			}
+			setSegmentDraft(null);
+			setPendingSegments([]);
+			setSegmentConflict(null);
+			toast.success(
+				items.length === 1 ? "Segmen disimpan" : `${items.length} segmen disimpan`,
+			);
+		} catch {
+			// useRpcMutation already surfaced the error.
+		} finally {
+			setSavingSegments(false);
+		}
+	}, [
+		activeConfig,
+		segmentDraft,
+		pendingSegments,
+		activeSegments,
+		draftNodeIds,
+		draftFrameBounds,
+		goalMapId,
+		saveSegmentsMutation,
+	]);
+
+	const closeSegmentPanel = useCallback(() => {
+		if (
+			(segmentDraft || pendingSegments.length > 0) &&
+			!window.confirm("Tutup panel? Draft segmen yang belum disimpan akan dibuang.")
+		) {
+			return;
+		}
+		setSegmentDraft(null);
+		setPendingSegments([]);
+		setSegmentConflict(null);
+		setSegmentPanelOpen(false);
+	}, [segmentDraft, pendingSegments.length]);
+
+	const segmentConflictView: SegmentConflictView | null = segmentConflict
+		? {
+				nodeId: segmentConflict.nodeId,
+				nodeLabel: segmentNodeLabel(segmentConflict.nodeId),
+				segmentName: segmentConflict.segmentName,
+			}
+		: null;
+	const pendingSegmentView: PendingSegmentView[] = pendingSegments.map((item) => ({
+		name: item.name,
+		color: item.color,
+		nodeCount: item.nodeIds.length,
+	}));
+
 	const createGroupFromSelection = useCallback(() => {
 		const selected = stableNodes.filter(
 			(n) =>
@@ -775,15 +1405,19 @@ export function GoalMapEditor() {
 		toast.success("Frame created");
 	}, [selectedIdSet, stableNodes, getNodes, send]);
 
-	// A frame drawn point by point with the Pen tool. The outline becomes the
-	// frame's polygon; every unparented node whose center falls inside it joins
-	// the frame, which is the same membership wrapping a selection produces.
-	const createFrameFromOutline = useCallback(
-		(drawn: FramePoint[]) => {
-			setPenMode(false);
+	// A frame drawn point by point with the Pen tool becomes a segment in the
+	// active configuration. Membership follows the polygon, not its bounding
+	// box, so an irregular outline can hug the concepts the teacher selected.
+	const createSegmentFromOutline = useCallback(
+		async (drawn: FramePoint[]) => {
 			const frame = toFramePolygon(drawn, PEN_FRAME_PADDING);
 			if (!frame) {
-				toast.error("Draw a closed shape with at least 3 points");
+				toast.error("Gambar frame dengan minimal 3 titik");
+				return;
+			}
+			if (!activeConfig) {
+				toast.error("Konfigurasi segmentasi belum siap");
+				setPenMode(false);
 				return;
 			}
 
@@ -805,50 +1439,53 @@ export function GoalMapEditor() {
 					),
 			);
 
-			const groupId = `group-${crypto.randomUUID()}`;
-			const groupCount = stableNodes.filter((n) => n.type === "group").length;
-			const color = SEGMENT_COLOR_PALETTE[groupCount % SEGMENT_COLOR_PALETTE.length];
-			const groupNode: Node = {
-				id: groupId,
-				type: "group",
-				// Frames stay beneath edges and regular nodes, like the rectangle
-				// frames created from a selection.
-				zIndex: -1,
-				position: { x: frame.x, y: frame.y },
-				style: { width: frame.width, height: frame.height },
-				data: {
-					label: `Frame ${groupCount + 1}`,
-					color,
-					points: frame.points,
-				},
-				deletable: false,
-			} as Node;
+			if (members.length === 0) {
+				toast.error("Frame tidak berisi konsep atau link");
+				setPenMode(false);
+				return;
+			}
 
-			const memberIds = new Set(members.map((n) => n.id));
-			const nextNodes: Node[] = [
-				groupNode,
-				...stableNodes.map((n) =>
-					memberIds.has(n.id)
-						? {
-								...n,
-								parentId: groupId,
-								position: {
-									x: n.position.x - groupNode.position.x,
-									y: n.position.y - groupNode.position.y,
-								},
-							}
-						: n,
-				),
-			];
-			send({ type: "SET_NODES", nodes: nextNodes });
-			setSelectedIdSet(new Set([groupId]));
-			toast.success(
-				members.length > 0
-					? `Frame created with ${members.length} node${members.length === 1 ? "" : "s"}`
-					: "Frame created",
-			);
+			setPenMode(false);
+			const orderIndex = activeSegments.length + pendingSegments.length;
+			const name = `Segmen ${orderIndex + 1}`;
+			const color = SEGMENT_COLOR_PALETTE[orderIndex % SEGMENT_COLOR_PALETTE.length];
+			try {
+				const result = await saveSegmentsMutation.mutateAsync({
+					goalMapId,
+					name,
+					configId: activeConfig.id,
+					orderIndex,
+					color,
+					nodeIds: members.map((node) => node.id),
+					frameBounds: {
+						x: frame.x,
+						y: frame.y,
+						w: frame.width,
+						h: frame.height,
+					},
+				});
+				if (isError(result)) return;
+				setSegmentPanelOpen(true);
+				const moved = members.filter((node) => segmentOwnerByNodeId.has(node.id)).length;
+				toast.success(
+					`Segmen dibuat dengan ${members.length} node${
+						moved > 0 ? ` · ${moved} dipindahkan dari segmen lain` : ""
+					}`,
+				);
+			} catch {
+				// useRpcMutation already surfaced the error.
+			}
 		},
-		[stableNodes, getNodes, send],
+		[
+			activeConfig,
+			activeSegments.length,
+			pendingSegments.length,
+			stableNodes,
+			getNodes,
+			goalMapId,
+			saveSegmentsMutation,
+			segmentOwnerByNodeId,
+		],
 	);
 
 	const ungroupSelected = useCallback(() => {
@@ -977,8 +1614,22 @@ export function GoalMapEditor() {
 	// ── Context menu handlers ─────────────────────────────────
 	const handleNodeClick: NodeMouseHandler = useCallback(
 		(_event, node) => {
+			// While drafting, canvas clicks edit the draft instead of opening the
+			// node context menu. Frames and groups keep their normal drag/resize
+			// behavior and never open the text-node menu.
+			if (segmentDraft) {
+				if (node.type === "text") {
+					toggleDraftConcept(node.id);
+					return;
+				}
+				if (node.type === "connector") {
+					toggleDraftLink(node.id);
+					return;
+				}
+				if (node.type === "group" || node.type === "segmentFrame") return;
+			}
 			// Group containers only respond to selection/drag/rename/recolor.
-			if (node.type === "group") return;
+			if (node.type === "group" || node.type === "segmentFrame") return;
 			const target = _event.target as HTMLElement;
 			const nodeElement = target.closest(".react-flow__node") as HTMLElement | null;
 			if (nodeElement) {
@@ -990,7 +1641,7 @@ export function GoalMapEditor() {
 				});
 			}
 		},
-		[setContextMenu],
+		[setContextMenu, segmentDraft, toggleDraftConcept, toggleDraftLink],
 	);
 
 	const handlePaneClick = useCallback(() => {
@@ -1035,15 +1686,29 @@ export function GoalMapEditor() {
 
 	// React Flow reports the authoritative selection here; mirror it into
 	// selectedIdSet so the Frame/Unframe/Delete toolbar state stays correct.
-	const handleSelectionChange = useCallback(({ nodes }: { nodes: Node[] }) => {
-		setSelectedIdSet(new Set(nodes.map((n) => n.id)));
-	}, []);
+	const handleSelectionChange = useCallback(
+		({ nodes }: { nodes: Node[] }) => {
+			if (segmentDraft) return;
+			// The draft frame is a temporary canvas object. Its React Flow
+			// selection can outlive the draft for one frame; never mirror it into
+			// selectedIdSet or it would keep re-selecting a node that no longer
+			// exists (React Flow's controlled selection loop).
+			setSelectedIdSet(
+				new Set(nodes.map((node) => node.id).filter((id) => id !== "segment-draft")),
+			);
+		},
+		[segmentDraft],
+	);
 
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") {
 				if (reviewMode) {
 					setReviewMode(false);
+					return;
+				}
+				if (segmentDraft) {
+					cancelSegmentDraft();
 					return;
 				}
 				setContextMenu(null);
@@ -1088,6 +1753,8 @@ export function GoalMapEditor() {
 		handleRedo,
 		handleDeleteSelected,
 		readOnlyTyping,
+		segmentDraft,
+		cancelSegmentDraft,
 	]);
 
 	// ── Dialogs and handlers ──────────────────────────────────
@@ -1240,7 +1907,7 @@ export function GoalMapEditor() {
 
 				{penMode && !reviewMode && (
 					<PenFrameOverlay
-						onComplete={createFrameFromOutline}
+						onComplete={createSegmentFromOutline}
 						onCancel={() => setPenMode(false)}
 					/>
 				)}
@@ -1263,6 +1930,60 @@ export function GoalMapEditor() {
 							</SelectContent>
 						</Select>
 					</div>
+				)}
+
+				{!reviewMode && !isNewMap && segmentPanelOpen && (
+					<SegmentQuickPanel
+						activeConfig={activeConfig}
+						segments={activeSegments}
+						nodes={stableNodes}
+						draft={
+							segmentDraft
+								? {
+										id: segmentDraft.id,
+										name: segmentDraft.name,
+										color: segmentDraft.color,
+										conceptIds: segmentDraft.conceptIds,
+										linkIds: [...draftLinkIds],
+									}
+								: null
+						}
+						pending={pendingSegmentView}
+						conflict={segmentConflictView}
+						saving={savingSegments}
+						onClose={closeSegmentPanel}
+						onOpenAdvanced={() => setSegmentsOpen(true)}
+						onStartDraft={startSegmentDraft}
+						onCancelDraft={cancelSegmentDraft}
+						onDraftNameChange={changeDraftName}
+						onDraftColorChange={changeDraftColor}
+						onRemoveConcept={removeDraftConcept}
+						onRemoveLink={removeDraftLink}
+						onResolveConflict={resolveSegmentConflict}
+						onAddPending={addPendingSegment}
+						onSave={savePanelSegments}
+						onRemovePending={(index) =>
+							setPendingSegments((prev) =>
+								prev.filter((_, itemIndex) => itemIndex !== index),
+							)
+						}
+						onEditSegment={editSegmentInPanel}
+						onDeleteSegment={deleteSegmentFromPanel}
+						onReorderSegment={reorderSegment}
+						onFocusSegment={focusSegment}
+					/>
+				)}
+
+				{!reviewMode && !isNewMap && !segmentPanelOpen && (
+					<Button
+						variant="outline"
+						size="sm"
+						className="bg-background/90 absolute top-16 right-3 z-30 shadow-sm backdrop-blur-sm sm:top-3"
+						onClick={() => setSegmentPanelOpen(true)}
+					>
+						<PanelRight className="size-3.5" />
+						Segmen
+					</Button>
 				)}
 
 				{reviewMode ? (
@@ -1346,7 +2067,15 @@ export function GoalMapEditor() {
 						canUngroup={groupSelection.hasGroup}
 						onUngroup={ungroupSelected}
 						penMode={penMode}
-						onTogglePen={() => setPenMode((previous) => !previous)}
+						onTogglePen={() => {
+							if (penMode) {
+								toast.info(
+									"Gunakan OK atau Cancel pada frame untuk menyelesaikan.",
+								);
+								return;
+							}
+							setPenMode(true);
+						}}
 					/>
 				)}
 			</div>
