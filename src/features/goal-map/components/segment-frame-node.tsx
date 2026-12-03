@@ -3,6 +3,9 @@ import { Handle, NodeResizer, Position } from "@xyflow/react";
 import { Trash2 } from "lucide-react";
 import { memo } from "react";
 
+import type { FramePoint } from "@/features/goal-map/lib/frame-polygon";
+import { cn } from "@/lib/utils";
+
 type SegmentVerdictTone = "correct" | "partial" | "missing" | "none";
 
 type SegmentFrameNodeData = {
@@ -12,6 +15,8 @@ type SegmentFrameNodeData = {
 	headerOffset?: number;
 	/** Show resize handles for a draft frame without selecting it. */
 	showResizer?: boolean;
+	/** Free-form outline as percentages of the frame box; absent = rectangle. */
+	polygon?: readonly FramePoint[];
 	/** Optional diagnosis badge shown next to the label (Analyzer view). */
 	verdict?: { text: string; tone: SegmentVerdictTone };
 	onDelete?: () => void;
@@ -36,11 +41,42 @@ function SegmentFrameNodeComponent({
 	selected,
 }: Partial<NodeProps<Node<SegmentFrameNodeData>>>) {
 	const color = data?.color ?? "#64748b";
+	const polygon = Array.isArray(data?.polygon) && data.polygon.length >= 3 ? data.polygon : null;
+	const topVertex = polygon
+		? polygon.reduce((highest, point) => (point.y < highest.y ? point : highest), polygon[0])
+		: null;
+	const labelStyle = topVertex
+		? {
+				left: `${topVertex.x}%`,
+				top: `calc(${topVertex.y}% - ${data?.headerOffset ?? 0}px)`,
+				transform: "translate(-50%, -50%)",
+			}
+		: {
+				top: 0,
+				transform: `translateY(calc(-50% - ${data?.headerOffset ?? 0}px))`,
+			};
 	return (
 		<div
-			className="group relative h-full w-full rounded-2xl border-2"
-			style={{ borderColor: color, backgroundColor: `${color}10` }}
+			className={cn("group relative h-full w-full", !polygon && "rounded-2xl border-2")}
+			style={polygon ? undefined : { borderColor: color, backgroundColor: `${color}10` }}
 		>
+			{polygon && (
+				<svg
+					className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+					viewBox="0 0 100 100"
+					preserveAspectRatio="none"
+					aria-hidden="true"
+				>
+					<polygon
+						points={polygon.map((point) => `${point.x},${point.y}`).join(" ")}
+						fill={`${color}10`}
+						stroke={color}
+						strokeWidth={2}
+						strokeLinejoin="round"
+						vectorEffect="non-scaling-stroke"
+					/>
+				</svg>
+			)}
 			{/* React Flow only marks a node draggable once its handles are
 				measured (handleBounds). Frames have no real connection points, so
 				declare one hidden handle purely to satisfy that measurement; the
@@ -55,7 +91,7 @@ function SegmentFrameNodeComponent({
 				isVisible={!!selected || !!data?.showResizer}
 				minWidth={160}
 				minHeight={100}
-				lineStyle={{ borderColor: color }}
+				lineStyle={{ borderColor: polygon ? "transparent" : color }}
 				handleStyle={{
 					backgroundColor: color,
 					width: 8,
@@ -85,11 +121,11 @@ function SegmentFrameNodeComponent({
 				inside the top-right so narrow frames can still show the full
 				label without it being squeezed by the verdict badge. */}
 			<div
-				className="pointer-events-none absolute left-1.5 max-w-[320px]"
-				style={{
-					top: 0,
-					transform: `translateY(calc(-50% - ${data?.headerOffset ?? 0}px))`,
-				}}
+				className={cn(
+					"pointer-events-none absolute max-w-[320px]",
+					!topVertex && "left-1.5",
+				)}
+				style={labelStyle}
 			>
 				<div
 					className="flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 shadow-sm"

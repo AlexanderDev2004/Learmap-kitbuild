@@ -36,6 +36,7 @@ function makeSegment(overrides: Partial<MapSegmentOutput> = {}): MapSegmentOutpu
 		color: "#2563eb",
 		nodeIds: ["konsep-1"],
 		frameBounds: null,
+		framePolygon: null,
 		...overrides,
 	};
 }

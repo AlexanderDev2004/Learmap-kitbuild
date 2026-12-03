@@ -95,6 +95,8 @@ type SegmentDraftState = {
 	conceptIds: string[];
 	linkOverrides: Record<string, boolean>;
 	manualFrame: FrameBounds | null;
+	/** Free-form outline percentages; null keeps the draft rectangular. */
+	polygon: readonly FramePoint[] | null;
 };
 
 type PendingSegmentState = {
@@ -102,6 +104,7 @@ type PendingSegmentState = {
 	color: string;
 	nodeIds: string[];
 	frameBounds: FrameBounds | null;
+	polygon: readonly FramePoint[] | null;
 };
 
 type SegmentConflictState = {
@@ -791,6 +794,7 @@ export function GoalMapEditor() {
 						segment.color ??
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
 					headerOffset: headerOffsets[placedIndex],
+					polygon: segment.framePolygon ?? undefined,
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
 						if (
@@ -833,6 +837,7 @@ export function GoalMapEditor() {
 				label: segmentDraft.name.trim() || "Segmen baru",
 				color: segmentDraft.color,
 				showResizer: true,
+				polygon: segmentDraft.polygon ?? undefined,
 			},
 			draggable: true,
 			selectable: false,
@@ -972,6 +977,7 @@ export function GoalMapEditor() {
 			conceptIds: [],
 			linkOverrides: {},
 			manualFrame: null,
+			polygon: null,
 		});
 		setSegmentConflict(null);
 		setSelectedIdSet(new Set());
@@ -1130,6 +1136,7 @@ export function GoalMapEditor() {
 				color: segmentDraft.color,
 				nodeIds: [...draftNodeIds],
 				frameBounds: draftFrameBounds,
+				polygon: segmentDraft.polygon,
 			},
 		]);
 		setSegmentDraft(null);
@@ -1162,6 +1169,7 @@ export function GoalMapEditor() {
 				conceptIds,
 				linkOverrides: overrides,
 				manualFrame: segment.frameBounds,
+				polygon: segment.framePolygon,
 			});
 			setSegmentConflict(null);
 			setSegmentPanelOpen(true);
@@ -1251,6 +1259,7 @@ export function GoalMapEditor() {
 			orderIndex: number;
 			nodeIds: string[];
 			frameBounds: FrameBounds | null;
+			framePolygon: readonly FramePoint[] | null;
 		}> = [];
 
 		pendingSegments.forEach((item, index) => {
@@ -1260,6 +1269,7 @@ export function GoalMapEditor() {
 				orderIndex: activeSegments.length + index,
 				nodeIds: item.nodeIds,
 				frameBounds: item.frameBounds,
+				framePolygon: item.polygon,
 			});
 		});
 
@@ -1274,6 +1284,7 @@ export function GoalMapEditor() {
 				orderIndex: existing?.orderIndex ?? activeSegments.length + pendingSegments.length,
 				nodeIds: [...draftNodeIds],
 				frameBounds: draftFrameBounds,
+				framePolygon: segmentDraft.polygon,
 			});
 		}
 
@@ -1294,6 +1305,7 @@ export function GoalMapEditor() {
 					color: item.color,
 					nodeIds: item.nodeIds,
 					frameBounds: item.frameBounds,
+					framePolygon: item.framePolygon,
 				});
 				if (isError(result)) return;
 			}
@@ -1463,6 +1475,7 @@ export function GoalMapEditor() {
 						w: frame.width,
 						h: frame.height,
 					},
+					framePolygon: frame.points,
 				});
 				if (isError(result)) return;
 				setSegmentPanelOpen(true);

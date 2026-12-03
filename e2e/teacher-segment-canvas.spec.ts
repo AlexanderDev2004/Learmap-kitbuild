@@ -287,6 +287,8 @@ test.describe("Teacher - Segment canvas interactions", () => {
 			const frame = page.locator('.react-flow__node[data-id="segment-draft"]');
 			await expect(frame).toBeVisible();
 			await expect(frame.locator(".react-flow__resize-control")).toHaveCount(8);
+			// Rectangle drafts keep the box renderer; only Pen frames use a polygon.
+			await expect(frame.locator("svg polygon")).toHaveCount(0);
 
 			// Klik link di canvas: override manual harus melepasnya dari draft.
 			await node(chain.connector).click();
@@ -345,14 +347,15 @@ test.describe("Teacher - Segment canvas interactions", () => {
 			const overlay = page.getByRole("application", { name: "Frame drawing canvas" });
 			const drawAroundTarget = async () => {
 				const padding = 45;
+				const centerX = target.box.x + target.box.width / 2;
+				const centerY = target.box.y + target.box.height / 2;
+				// A diamond, not the bounding-box corners, so the test proves the
+				// saved outline is a polygon rather than a rectangle.
 				for (const point of [
-					{ x: target.box.x - padding, y: target.box.y - padding },
-					{ x: target.box.x + target.box.width + padding, y: target.box.y - padding },
-					{
-						x: target.box.x + target.box.width + padding,
-						y: target.box.y + target.box.height + padding,
-					},
-					{ x: target.box.x - padding, y: target.box.y + target.box.height + padding },
+					{ x: centerX, y: target.box.y - padding },
+					{ x: target.box.x + target.box.width + padding, y: centerY },
+					{ x: centerX, y: target.box.y + target.box.height + padding },
+					{ x: target.box.x - padding, y: centerY },
 				]) {
 					await page.mouse.click(point.x, point.y);
 				}
@@ -377,6 +380,14 @@ test.describe("Teacher - Segment canvas interactions", () => {
 			await page.getByRole("button", { name: "OK", exact: true }).click();
 			await expect(overlay).toHaveCount(0);
 			await expect(panel.getByText("1. Segmen 1")).toBeVisible({ timeout: 10_000 });
+
+			const createdFrame = page
+				.locator('.react-flow__node[data-id^="segment-frame-"]')
+				.first();
+			await expect(createdFrame).toBeVisible();
+			const outline = createdFrame.locator("svg polygon");
+			await expect(outline).toHaveCount(1);
+			expect((await outline.getAttribute("points"))?.trim().split(/\s+/)).toHaveLength(4);
 
 			await waitForToastsToClear(page);
 			await panel.getByRole("button", { name: "Buka pengelolaan segmen lanjutan" }).click();

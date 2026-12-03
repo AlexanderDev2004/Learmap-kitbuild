@@ -22,6 +22,16 @@ export const FrameBoundsInput = Schema.Struct({
 });
 export type FrameBoundsInput = typeof FrameBoundsInput.Type;
 
+// Free-form outline stored as percentages of frameBounds, so it keeps its
+// shape when the frame is dragged or resized. Null/undefined = rectangle.
+export const FramePointInput = Schema.Struct({
+	x: Schema.Number,
+	y: Schema.Number,
+});
+export type FramePointInput = typeof FramePointInput.Type;
+export const FramePolygonInput = Schema.Array(FramePointInput);
+export type FramePolygonInput = typeof FramePolygonInput.Type;
+
 export const SaveSegmentInput = Schema.Struct({
 	goalMapId: NonEmpty("Goal map ID"),
 	id: Schema.optional(Schema.String),
@@ -33,6 +43,7 @@ export const SaveSegmentInput = Schema.Struct({
 	color: Schema.optional(Schema.Union(Schema.Null, NonEmpty("Segment color"))),
 	nodeIds: Schema.Array(Schema.String),
 	frameBounds: Schema.optional(Schema.Union(Schema.Null, FrameBoundsInput)),
+	framePolygon: Schema.optional(Schema.Union(Schema.Null, FramePolygonInput)),
 });
 export type SaveSegmentInput = typeof SaveSegmentInput.Type;
 
@@ -83,6 +94,7 @@ export type MapSegmentOutput = {
 	color: string | null;
 	nodeIds: string[];
 	frameBounds: FrameBoundsInput | null;
+	framePolygon: FramePolygonInput | null;
 };
 
 export type SegmentConfigOutput = {
@@ -285,6 +297,7 @@ export const duplicateSegmentConfig = Effect.fn("duplicateSegmentConfig")(functi
 				color: segment.color,
 				nodeIds: Array.isArray(segment.nodeIds) ? segment.nodeIds : [],
 				frameBounds: segment.frameBounds,
+				framePolygon: segment.framePolygon,
 			})),
 		);
 	}
@@ -350,6 +363,7 @@ export const copyGoalMapSegments = Effect.fn("copyGoalMapSegments")(function* (
 				color: segment.color,
 				nodeIds: Array.isArray(segment.nodeIds) ? segment.nodeIds : [],
 				frameBounds: segment.frameBounds,
+				framePolygon: segment.framePolygon,
 			})),
 		);
 	}
@@ -449,6 +463,21 @@ export const SEGMENT_COLOR_PALETTE = [
 	"#db2777",
 ] as const;
 
+function toFramePolygon(value: unknown): FramePolygonInput | null {
+	if (!Array.isArray(value)) return null;
+	const points = value.filter((point): point is FramePointInput => {
+		if (!point || typeof point !== "object") return false;
+		const candidate = point as { x?: unknown; y?: unknown };
+		return (
+			typeof candidate.x === "number" &&
+			Number.isFinite(candidate.x) &&
+			typeof candidate.y === "number" &&
+			Number.isFinite(candidate.y)
+		);
+	});
+	return points.length >= 3 ? points : null;
+}
+
 export const listSegments = Effect.fn("listSegments")(function* (input: ListSegmentsInput) {
 	const db = yield* Database;
 	const rows = yield* db
@@ -476,6 +505,7 @@ export const listSegments = Effect.fn("listSegments")(function* (input: ListSegm
 					!Array.isArray(row.frameBounds)
 						? (row.frameBounds as FrameBoundsInput)
 						: null,
+				framePolygon: toFramePolygon(row.framePolygon),
 			},
 		];
 	});
@@ -520,13 +550,14 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 	}
 
 	if (input.id) {
-		// frameBounds is only written when the client sends it (frame drag/
-		// resize). Rename/recolor from the Segment dialog omit the field so a
-		// teacher's modeled box survives metadata edits instead of resetting
-		// to auto-fit.
+		// frameBounds/framePolygon are only written when the client sends them
+		// (frame drag/resize). Rename/recolor from the Segment dialog omit the
+		// fields so a teacher's modeled box keeps its shape instead of
+		// resetting to auto-fit.
 		const values = {
 			...base,
 			...(input.frameBounds === undefined ? {} : { frameBounds: input.frameBounds }),
+			...(input.framePolygon === undefined ? {} : { framePolygon: input.framePolygon }),
 		};
 		yield* db
 			.update(mapSegments)
@@ -543,6 +574,7 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 		...base,
 		id: segmentId,
 		frameBounds: input.frameBounds ?? null,
+		framePolygon: input.framePolygon ?? null,
 	});
 	yield* claimConcepts(input.goalMapId, input.configId, segmentId, input.nodeIds);
 	return { id: segmentId };
@@ -612,6 +644,7 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 			color,
 			nodeIds,
 			frameBounds: null,
+			framePolygon: null,
 		});
 	}
 

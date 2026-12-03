@@ -197,6 +197,10 @@ export const mapSegments = sqliteTable(
 		// Persisted frame box ({x,y,w,h} JSON) chosen by dragging/resizing the
 		// segment frame in the goal-map editor. Null = auto-fit to member nodes.
 		frameBounds: text("frame_bounds", { mode: "json" }),
+		// Optional free-form outline drawn with the Pen tool. Points are
+		// percentages (0-100) of frameBounds so the polygon scales with the
+		// frame; null means the frame is a plain rectangle.
+		framePolygon: text("frame_polygon", { mode: "json" }),
 		...timestamps,
 	},
 	(table) => [index("map_segments_goalMapId_idx").on(table.goalMapId)],

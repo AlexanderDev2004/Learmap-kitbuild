@@ -137,6 +137,15 @@ function AnalyticsCanvasInner({
 			return { w: rfNode?.measured?.width ?? 150, h: rfNode?.measured?.height ?? 60 };
 		};
 		const layout = list.map((segment) => {
+			// Keep the frame shape the teacher modeled in the editor; fall back
+			// to auto-fit only for segments saved before bounds existed.
+			if (segment.frameBounds) {
+				return {
+					segment,
+					position: { x: segment.frameBounds.x, y: segment.frameBounds.y },
+					style: { width: segment.frameBounds.w, height: segment.frameBounds.h },
+				};
+			}
 			const members = segment.nodeIds
 				.map((id) => goalMap.nodes.find((n) => n.id === id))
 				.filter((n): n is Node => !!n);
@@ -180,6 +189,7 @@ function AnalyticsCanvasInner({
 					label: segment.name,
 					color: segment.color ?? "#64748b",
 					headerOffset: headerOffsets[placedIndex],
+					polygon: segment.framePolygon ?? undefined,
 					verdict: verdict
 						? { text: formatSegmentVerdict(verdict), tone: verdict.tone }
 						: undefined,

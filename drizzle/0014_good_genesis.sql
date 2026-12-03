@@ -1,0 +1,1 @@
+ALTER TABLE `map_segments` ADD `frame_polygon` text;

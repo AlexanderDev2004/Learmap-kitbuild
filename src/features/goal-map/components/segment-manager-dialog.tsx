@@ -31,12 +31,30 @@ import { GoalMapRpc } from "@/server/rpc/goal-map";
 
 import { activeSegmentConfigIdAtom } from "../lib/atoms";
 
+type FramePoint = { x: number; y: number };
+
 interface FrameInfo {
 	id: string;
 	name: string;
 	color: string;
 	nodeIds: string[];
 	frameBounds: { x: number; y: number; w: number; h: number } | null;
+	framePolygon: FramePoint[] | null;
+}
+
+function toFramePolygon(value: unknown): FramePoint[] | null {
+	if (!Array.isArray(value)) return null;
+	const points = value.filter((point): point is FramePoint => {
+		if (!point || typeof point !== "object") return false;
+		const candidate = point as { x?: unknown; y?: unknown };
+		return (
+			typeof candidate.x === "number" &&
+			Number.isFinite(candidate.x) &&
+			typeof candidate.y === "number" &&
+			Number.isFinite(candidate.y)
+		);
+	});
+	return points.length >= 3 ? points : null;
 }
 
 interface SegmentManagerDialogProps {
@@ -298,6 +316,7 @@ export function SegmentManagerDialog({
 					Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
 						? { x: frame.position.x, y: frame.position.y, w: width, h: height }
 						: null,
+				framePolygon: toFramePolygon((frame.data as { points?: unknown }).points),
 			};
 		});
 	const importedFrameNames = new Set(
@@ -314,6 +333,7 @@ export function SegmentManagerDialog({
 			color: frame.color,
 			nodeIds: frame.nodeIds,
 			frameBounds: frame.frameBounds,
+			framePolygon: frame.framePolygon,
 		});
 	};
 
