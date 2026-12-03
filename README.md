@@ -67,22 +67,15 @@ LearnMap is built for a thesis experiment comparing **two segmentation models** 
 
 Grounded in segmentation theory (Schneider et al., 2021), which applies Mayer's Segmenting Principle to concept maps: meaningful, coherent segmentation can reduce cognitive load and improve learning outcomes.
 
-### The P and D badges
+The two models above are the thesis presets. More generally, a goal map can hold several named **segment configurations**, each with its own segments and frames. This lets an instructor compare arbitrary groupings (for example `Gmap 1 - Segmentasi 1` vs `Gmap 1 - Segmentasi 2`) without changing the underlying map.
 
-Every segment is labelled with a one-letter badge showing which segmentation
-model it belongs to â€” both in the goal map editor / Analyzer (on each
-segment's frame header chip) and in the student's segment pill bar:
+### Segment labels in the student kit
 
-| Badge | Model           | Meaning                                                             |
-| ----- | --------------- | ------------------------------------------------------------------- |
-| **P** | **P**aragraph   | Segment of the **Paragraph Segmentation** model (struktur bacaan)   |
-| **D** | **D**epth-Topic | Segment of the **Depth-Topic Segmentation** model (kedalaman topik) |
-
-The badge colour matches the segment's colour. In the Analyzer, each badge
-also has a tooltip ("Model Paragraf (struktur bacaan)" / "Model Depth-Topic
-(kedalaman topik)"), and the visibility panel can show or hide frames **per
-model** (toggle _Paragraf_ / _Depth-Topic_ under Frame per Model) â€” useful for
-comparing the two models side by side on the same goal map.
+Student kits show the chosen configuration's segments as numbered pills with
+the segment's color and name (for example `1. Pengertian & Produsen`). With
+**Full Kit-Build**, there is no segment bar and students work on the whole map.
+The Analyzer records the configuration each learner worked through, and its
+metrics page breaks results down by configuration (including Full).
 
 **Measured variables:** pretest, posttest, map score (learner map vs goal map match), completion time, and student perception questionnaire. Sub-Map Scoring (SMS) and build-order analysis are deliberately **not** used.
 
@@ -92,34 +85,61 @@ comparing the two models side by side on the same goal map.
 
 LearnMap reimplements the core KitBuild workflow with modern tooling:
 
-| Feature                  | Description                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Concept Map Editor       | Visual editor for creating goal maps with bi-directional/multi-link support                                   |
-| Automatic Kit Generation | Disassembles goal maps into student-ready activity kits                                                       |
-| Map Diagnosis            | Automatic comparison of learner maps against goal maps                                                        |
-| Segmentation             | Splits a goal map into ordered kit segments using Paragraph or Depth-Topic models (see below)                 |
-| Visual Grouping (Frames) | Named, colored frames that wrap nodes in the goal map editor for organization (see below)                     |
-| Extended Assessments     | Quiz builder for MCQ, text, and Likert-scale questions (research extension)                                   |
-| Aiken Import/Export      | Import and export assessment questions in the Moodle [Aiken format](https://docs.moodle.org/en/Aiken_format)  |
-| Answer Review Control    | Teachers toggle "Show Answer" so students see which questions they missed after submission                    |
-| Assignment Management    | Deadlines, time limits, access controls, and per-assignment associated forms (pretest/posttest/questionnaire) |
-| Research Dashboard       | Analytics sheets, student-level results, and exportable CSV for research analysis                             |
-| Feedback System          | Targeted feedback based on diagnosis results                                                                  |
+| Feature                  | Description                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Concept Map Editor       | Visual editor for creating goal maps with bi-directional/multi-link support                                     |
+| Automatic Kit Generation | Disassembles goal maps into student-ready activity kits                                                         |
+| Map Diagnosis            | Automatic comparison of learner maps against goal maps                                                          |
+| Segmentation             | Multiple named configurations per goal map, each with ordered segments; Paragraph and Depth-Topic presets       |
+| Visual Grouping (Frames) | Rectangle frames from selected nodes or free-form Pen outlines; saved as visual frames or segments              |
+| Guided Segment Builder   | Right-side **Tambah Segmen** panel with name, color, concepts, automatic links, generated frame, and batch save |
+| Student Choice           | After the pre-test, students choose Full Kit-Build or an offered configuration; teachers can pin one instead    |
+| Extended Assessments     | Quiz builder for MCQ, text, and Likert-scale questions (research extension)                                     |
+| Aiken Import/Export      | Import and export assessment questions in the Moodle [Aiken format](https://docs.moodle.org/en/Aiken_format)    |
+| Answer Review Control    | Teachers toggle "Show Answer" so students see which questions they missed after submission                      |
+| Assignment Management    | Deadlines, time limits, access controls, and per-assignment associated forms (pretest/posttest/questionnaire)   |
+| Research Dashboard       | Analytics sheets with per-configuration breakdown, student-level results, and exportable CSV                    |
+| Feedback System          | Targeted feedback based on diagnosis results                                                                    |
 
-### Segmentation vs Frames
+### Segments, configurations, and frames
 
-These two editor tools are easy to confuse, but they serve different purposes:
+- **Configuration** is a named segmentation design for one goal map. A map can
+  have several configurations (for example `Gmap 1 - Segmentasi 1` and
+  `Gmap 1 - Segmentasi 2`), each with its own ordered segments. The active
+  configuration is shown in the right-side **Segmen** panel; the advanced
+  **Segments** dialog creates, renames, duplicates, and deletes them.
+- **Segment** is one ordered unit inside a configuration. It has a name, color,
+  member concepts and links, and a frame whose bounds can be moved or resized.
+  Students work through the segments in order, or take the whole map as a
+  **Full Kit-Build** when the assignment offers it.
+- **Frame** is the visual boundary around a segment. The **Frame** button wraps
+  selected nodes in a rectangle; **Pen** draws a free-form outline. A frame made
+  with **Frame** stays visual until you turn it into a segment from the advanced
+  dialog. A Pen drawing becomes a segment when you press **OK**, using the
+  concepts inside the outline; **Cancel** or Escape discards the drawing.
+  Rectangle and free-form frames are both saved and survive reloads.
 
-- **Segments** (segmentation) divides a goal map into the kit segments students
-  actually work through, in order. This is the mechanism used in the thesis
-  experiment (Paragraph vs Depth-Topic models) and it directly affects what
-  students receive.
-- **Frames** are a visual aid only: select one or more nodes in the goal map
-  editor (click, `Ctrl+click` to add more, or `Shift+drag` a selection box),
-  press **Frame**, and the nodes get wrapped in a named, colored box that can
-  be moved, renamed (double-click the label), and recolored (hover the frame)
-  together. Frames never reach kits, scores, or student views; **Unframe**
-  dissolves a frame and releases its nodes.
+### Guided Tambah Segmen panel
+
+For the normal teacher/admin flow, open the **Segmen** panel on the right side
+of the goal map editor:
+
+1. Press **Tambah Segmen**. The panel shows the active configuration and a
+   default name such as `Segmen 1`; change the name and color if needed.
+2. Click concepts on the canvas to add or remove them. Links between selected
+   concepts are included automatically; click a link on the canvas to toggle it.
+3. A frame preview follows the selection. Drag or resize it to adjust the
+   bounds that will be saved.
+4. Press **Tambah ke Daftar** to stage more than one segment, then **Simpan
+   Segmen** to save the batch. **Batal** discards the draft.
+5. Saved segments appear below the form with reorder, edit, focus, and delete
+   controls. If a concept already belongs to another segment, the panel asks
+   **Pindahkan** or **Batal** before moving it.
+
+The gear icon in the panel opens the advanced **Segments** dialog for
+configuration CRUD, Auto Depth-Topic, and importing canvas frames. A
+configuration used by a live assignment shows a warning; duplicate it instead
+of changing a running treatment.
 
 ### Forms: Aiken format and Show Answer
 
@@ -146,9 +166,14 @@ from the teacher/admin dashboard (`alex@kitbuild.mail` in the demo data).
 3. Press **Save** and pick the topic and map name in the _Save Asâ€¦_ dialog.
    Saving the goal map also stores its segments.
 
-### 2. Segmentation (`Segments` button in the goal map editor)
+### 2. Segmentation (`Segmen` panel and `Segments` dialog)
 
-Open the **Segments** button in the editor toolbar to manage kit segments:
+Start with the guided **Segmen** panel on the right side of the editor (see
+[Segments, configurations, and frames](#segments-configurations-and-frames)).
+Choose the active configuration, then create segments with **Tambah Segmen**;
+the frame is generated from the concepts you select and can be dragged or
+resized before saving. Use the advanced **Segments** dialog for configuration
+CRUD, Auto Depth-Topic, and bulk import:
 
 - **Paragraph model** â€” press _Add Segment_, give it a name, choose the
   **Paragraf (manual)** type, pick a color, then tick which nodes belong to it.
@@ -190,6 +215,11 @@ Press **Create Assignment** and follow the 4-step wizard:
    also toggle **Show Answer** per form.
 4. **Assignment** â€” choose the target cohorts and/or individual students.
 
+At step 2 you can offer one or more configurations and optionally **Full
+Kit-Build**, then choose **Dipilih guru (pinned)** or **Siswa memilih**. A
+pinned assignment sends every student straight to the chosen configuration;
+with student choice, the chooser appears after the pre-test.
+
 Students only see assignments targeted at them (via their cohort membership or
 directly), so make sure the students are members of the chosen cohorts
 (`/dashboard/users` manages cohorts and members).
@@ -197,6 +227,10 @@ directly), so make sure the students are members of the chosen cohorts
 ### 5. Working as a Student
 
 Student view (`tanaka@kitbuild.mail` in the demo data):
+
+If the assignment offers choices, a configuration chooser appears after the
+Pre-Test. Pick **Full Kit-Build** to work on the whole map, or one of the
+offered configurations to work through its segments.
 
 1. **My Assignments** lists the targeted assignments with the current phase
    badge. Open one to see the four-phase flow:
@@ -310,6 +344,10 @@ with 14 concepts and 15 propositions, one kit, and two frame-based configuration
 `net01`, `net02`, and `net03` have submitted attempts for Segmentasi 1,
 Segmentasi 2, and Full respectively, while `net04` is untouched for trying the
 chooser.
+
+Both fixtures are owned by `alex@kitbuild.mail`. Open the goal map as that
+teacher to try the **Tambah Segmen** panel, and use **Pen** with **OK/Cancel**
+to draw a free-form frame.
 
 This project is using these tech stack, so check their respective documentations for further information:
 
