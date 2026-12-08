@@ -2,10 +2,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import {
 	BookOpen,
+	ChevronDown,
+	Copy,
 	Eye,
-	Grid3X3,
+	FileX2,
 	Group,
+	Layers,
+	Link2,
 	Loader2,
+	LocateFixed,
 	MoreHorizontal,
 	PenTool,
 	Plus,
@@ -14,7 +19,6 @@ import {
 	Shuffle,
 	Trash2,
 	Ungroup,
-	FileX2,
 } from "lucide-react";
 import { memo, useState } from "react";
 
@@ -136,7 +140,7 @@ function EditorToolbarImpl({
 	};
 
 	const desktopBar = (
-		<div className="hidden sm:flex flex-wrap items-center justify-center gap-0.5">
+		<div className="hidden lg:flex flex-nowrap items-center justify-center gap-0.5">
 			<ButtonGroup className="mr-1">
 				<TooltipTrigger
 					handle={tooltipHandle}
@@ -144,25 +148,15 @@ function EditorToolbarImpl({
 						<Button
 							size="sm"
 							variant="outline"
+							aria-label="Add concept"
 							onClick={() => setConceptDialogOpen(true)}
-						>
-							<Plus className="size-4" />
-							Concept
-						</Button>
+						/>
 					}
 					payload="Add concept node"
-				/>
-				<ButtonGroupSeparator />
-				<TooltipTrigger
-					handle={tooltipHandle}
-					render={
-						<Button size="sm" variant="outline" onClick={() => setLinkDialogOpen(true)}>
-							<Plus className="size-4" />
-							Link
-						</Button>
-					}
-					payload="Add link node"
-				/>
+				>
+					<Plus className="size-4" />
+					<span className="hidden xl:inline">Concept</span>
+				</TooltipTrigger>
 				<ButtonGroupSeparator />
 				<TooltipTrigger
 					handle={tooltipHandle}
@@ -170,14 +164,31 @@ function EditorToolbarImpl({
 						<Button
 							size="sm"
 							variant="outline"
+							aria-label="Add link"
+							onClick={() => setLinkDialogOpen(true)}
+						/>
+					}
+					payload="Add link node"
+				>
+					<Link2 className="size-4" />
+					<span className="hidden xl:inline">Link</span>
+				</TooltipTrigger>
+				<ButtonGroupSeparator />
+				<TooltipTrigger
+					handle={tooltipHandle}
+					render={
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label="Add material"
 							onClick={() => setMaterialDialogOpen(true)}
-						>
-							<BookOpen className="size-4" />
-							Material
-						</Button>
+						/>
 					}
 					payload="Add learning material"
-				/>
+				>
+					<BookOpen className="size-4" />
+					<span className="hidden xl:inline">Material</span>
+				</TooltipTrigger>
 			</ButtonGroup>
 
 			<Separator orientation="vertical" className="h-5! mx-0.5" />
@@ -200,10 +211,8 @@ function EditorToolbarImpl({
 				handle={tooltipHandle}
 			/>
 
-			<Separator orientation="vertical" className="h-5! mx-0.5" />
-
 			<ToolbarButton
-				icon={Grid3X3}
+				icon={LocateFixed}
 				label="Center map"
 				onClick={onCenterMap}
 				handle={tooltipHandle}
@@ -223,34 +232,52 @@ function EditorToolbarImpl({
 
 			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
-			<TooltipTrigger
-				handle={tooltipHandle}
-				render={
-					<Button
-						size="sm"
-						variant="outline"
-						onClick={onOpenSegments}
-						disabled={isNewMap}
-					>
-						<Grid3X3 className="size-4" />
-						Segments
-					</Button>
-				}
-				payload="Group/segment the concept map for step-by-step reconstruction"
-			/>
-
-			{onToggleReview && (
+			<ButtonGroup>
 				<TooltipTrigger
 					handle={tooltipHandle}
 					render={
-						<Button size="sm" variant="outline" onClick={onToggleReview}>
-							<Eye className="size-4" />
-							Review
-						</Button>
+						<Button
+							size="sm"
+							variant="ghost"
+							className="px-2"
+							aria-label="Frame selection"
+							onClick={onCreateGroup}
+							disabled={!canCreateGroup}
+						/>
 					}
-					payload="Preview the map exactly as students see it: one segment at a time, no frames, read-only"
-				/>
-			)}
+					payload="Select nodes first, then Frame wraps them into a named, colored frame that moves together"
+				>
+					<Group className="size-4" />
+					<span className="hidden 2xl:inline">Frame</span>
+				</TooltipTrigger>
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							className="text-muted-foreground"
+							aria-label="Frame options"
+						>
+							<ChevronDown className="size-3.5" />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="center" side="top" className="w-52">
+						<DropdownMenuItem onClick={onCreateGroup} disabled={!canCreateGroup}>
+							<Group className="size-4" />
+							Frame selection
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={onUngroup} disabled={!canUngroup}>
+							<Ungroup className="size-4" />
+							Unframe selection
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onClick={onTogglePen}>
+							<PenTool className="size-4" />
+							{penMode ? "Finish pen drawing" : "Draw frame with pen"}
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			</ButtonGroup>
 
 			<ToolbarButton
 				icon={PenTool}
@@ -270,27 +297,37 @@ function EditorToolbarImpl({
 				render={
 					<Button
 						size="sm"
-						variant="outline"
-						onClick={onCreateGroup}
-						disabled={!canCreateGroup}
-					>
-						<Group className="size-4" />
-						Frame
-					</Button>
+						variant="ghost"
+						className="px-2"
+						aria-label="Segments"
+						onClick={onOpenSegments}
+						disabled={isNewMap}
+					/>
 				}
-				payload="Select nodes first (click, Ctrl+click to add more, or Shift+drag a box), then Frame wraps them into a named, colored frame that moves together. Open Segments to turn frames into segments"
-			/>
+				payload="Group/segment the concept map for step-by-step reconstruction"
+			>
+				<Layers className="size-4" />
+				<span className="hidden xl:inline">Segments</span>
+			</TooltipTrigger>
 
-			<TooltipTrigger
-				handle={tooltipHandle}
-				render={
-					<Button size="sm" variant="outline" onClick={onUngroup} disabled={!canUngroup}>
-						<Ungroup className="size-4" />
-						Unframe
-					</Button>
-				}
-				payload="Select a frame, then Unframe dissolves it and releases its nodes"
-			/>
+			{onToggleReview && (
+				<TooltipTrigger
+					handle={tooltipHandle}
+					render={
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							aria-label="Review as student"
+							onClick={onToggleReview}
+						/>
+					}
+					payload="Preview the map exactly as students see it: one segment at a time, no frames, read-only"
+				>
+					<Eye className="size-4" />
+				</TooltipTrigger>
+			)}
+
+			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
 			<TooltipTrigger
 				handle={tooltipHandle}
@@ -299,6 +336,7 @@ function EditorToolbarImpl({
 						variant="ghost"
 						size="icon"
 						className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+						aria-label="Delete selected"
 						onClick={onDelete}
 					/>
 				}
@@ -307,30 +345,14 @@ function EditorToolbarImpl({
 				<Trash2 className="size-4" />
 			</TooltipTrigger>
 
-			{!isNewMap && goalMapId && (
-				<>
-					<Separator orientation="vertical" className="h-5! mx-0.5" />
-					<TooltipTrigger
-						handle={tooltipHandle}
-						render={
-							<Button
-								variant="ghost"
-								size="icon"
-								className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-								onClick={() => setDeleteOpen(true)}
-							/>
-						}
-						payload="Delete entire goal map"
-					>
-						<FileX2 className="size-4" />
-					</TooltipTrigger>
-				</>
-			)}
-
-			<Separator orientation="vertical" className="h-5! mx-0.5" />
-
 			<ButtonGroup className="ml-1">
-				<Button size="sm" variant="default" onClick={handleSave} disabled={saving}>
+				<Button
+					size="sm"
+					variant="default"
+					onClick={handleSave}
+					disabled={saving}
+					className="gap-1.5"
+				>
 					{saving ? (
 						<Loader2 className="size-4 animate-spin" />
 					) : (
@@ -338,22 +360,49 @@ function EditorToolbarImpl({
 					)}
 					Save
 				</Button>
-				<ButtonGroupSeparator />
-				<Button
-					size="sm"
-					variant="default"
-					onClick={() => setSaveAsOpen(true)}
-					disabled={saving}
-				>
-					Save As
-				</Button>
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							size="icon-sm"
+							variant="default"
+							aria-label="Save options"
+							disabled={saving}
+							className="border-l border-primary-foreground/20"
+						>
+							<ChevronDown className="size-4" />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" side="top" className="w-52">
+						<DropdownMenuItem onClick={() => setSaveAsOpen(true)}>
+							<Copy className="size-4" />
+							Save As…
+						</DropdownMenuItem>
+						{!isNewMap && goalMapId && (
+							<>
+								<DropdownMenuSeparator />
+								<DropdownMenuItem
+									variant="destructive"
+									onClick={() => setDeleteOpen(true)}
+								>
+									<FileX2 className="size-4" />
+									Delete goal map
+								</DropdownMenuItem>
+							</>
+						)}
+					</DropdownMenuContent>
+				</DropdownMenu>
 			</ButtonGroup>
 		</div>
 	);
 
 	const mobileBar = (
-		<div className="sm:hidden flex items-center gap-1">
-			<Button size="sm" variant="outline" onClick={() => setConceptDialogOpen(true)}>
+		<div className="lg:hidden flex items-center gap-1">
+			<Button
+				size="sm"
+				variant="outline"
+				aria-label="Add concept"
+				onClick={() => setConceptDialogOpen(true)}
+			>
 				<Plus className="size-4" />
 			</Button>
 
@@ -379,19 +428,25 @@ function EditorToolbarImpl({
 
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon" className="size-8">
+					<Button
+						variant="ghost"
+						size="icon"
+						className="size-8"
+						aria-label="More actions"
+					>
 						<MoreHorizontal className="size-4" />
 					</Button>
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="center" side="top" className="w-44">
+				<DropdownMenuContent align="end" side="top" className="w-52">
 					<DropdownMenuItem onClick={() => setLinkDialogOpen(true)}>
-						<Plus className="size-4 mr-2" />
+						<Link2 className="size-4 mr-2" />
 						Add Link
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setMaterialDialogOpen(true)}>
 						<BookOpen className="size-4 mr-2" />
 						Add Material
 					</DropdownMenuItem>
+					<DropdownMenuSeparator />
 					<DropdownMenuItem onClick={() => setSearchOpen(true)}>
 						<Search className="size-4 mr-2" />
 						Search Nodes
@@ -401,23 +456,43 @@ function EditorToolbarImpl({
 						Auto Layout
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={onCenterMap}>
-						<Grid3X3 className="size-4 mr-2" />
+						<LocateFixed className="size-4 mr-2" />
 						Center Map
+					</DropdownMenuItem>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem onClick={onCreateGroup} disabled={!canCreateGroup}>
+						<Group className="size-4 mr-2" />
+						Frame Selection
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={onUngroup} disabled={!canUngroup}>
+						<Ungroup className="size-4 mr-2" />
+						Unframe Selection
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={onTogglePen}>
 						<PenTool className="size-4 mr-2" />
 						{penMode ? "Pen aktif (OK/Cancel di canvas)" : "Draw Segment (Pen)"}
 					</DropdownMenuItem>
+					<DropdownMenuItem onClick={onOpenSegments} disabled={isNewMap}>
+						<Layers className="size-4 mr-2" />
+						Segments
+					</DropdownMenuItem>
+					{onToggleReview && (
+						<DropdownMenuItem onClick={onToggleReview}>
+							<Eye className="size-4 mr-2" />
+							Review
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuSeparator />
-					<DropdownMenuItem onClick={onDelete} className="text-destructive">
+					<DropdownMenuItem onClick={() => setSaveAsOpen(true)}>
+						<Copy className="size-4 mr-2" />
+						Save As…
+					</DropdownMenuItem>
+					<DropdownMenuItem variant="destructive" onClick={onDelete}>
 						<Trash2 className="size-4 mr-2" />
 						Delete Selected
 					</DropdownMenuItem>
 					{!isNewMap && goalMapId && (
-						<DropdownMenuItem
-							onClick={() => setDeleteOpen(true)}
-							className="text-destructive"
-						>
+						<DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>
 							<FileX2 className="size-4 mr-2" />
 							Delete Goal Map
 						</DropdownMenuItem>
@@ -427,7 +502,13 @@ function EditorToolbarImpl({
 
 			<Separator orientation="vertical" className="h-5! mx-0.5" />
 
-			<Button size="sm" variant="default" onClick={handleSave} disabled={saving}>
+			<Button
+				size="sm"
+				variant="default"
+				onClick={handleSave}
+				disabled={saving}
+				aria-label="Save"
+			>
 				{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
 			</Button>
 		</div>
