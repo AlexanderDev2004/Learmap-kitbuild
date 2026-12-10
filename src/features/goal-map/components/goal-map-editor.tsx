@@ -9,6 +9,7 @@ import { Check, PanelRight, Pencil, Plus, X } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, lazy } from "react";
 
 import "@xyflow/react/dist/style.css";
+import { SegmentFilterBar } from "@/components/segment-filter-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -36,6 +37,7 @@ import {
 	type PendingSegmentView,
 	type SegmentConflictView,
 } from "@/features/goal-map/components/segment-quick-panel";
+import { useReviewState } from "@/features/goal-map/hooks/use-review-state";
 import { useSaveDialog } from "@/features/goal-map/hooks/use-save-dialog";
 import {
 	activeSegmentConfigIdAtom,
@@ -74,6 +76,7 @@ import {
 import { ConceptMapCanvas } from "@/features/kit/components/concept-map-canvas";
 import { SearchNodesPanel } from "@/features/kit/components/search-nodes-panel";
 import { getLayoutedElements } from "@/features/kit/lib/layout";
+import { hiddenSegmentNodeIds } from "@/features/kit/lib/segment-visibility";
 import type { Node, Edge } from "@/features/learner-map/lib/comparator";
 import { isError } from "@/hooks/use-rpc-error";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
@@ -84,6 +87,7 @@ import { areNodesConnected } from "@/lib/react-flow-types";
 import { randomString } from "@/lib/utils";
 import { GoalMapRpc } from "@/server/rpc/goal-map";
 import { KitRpc } from "@/server/rpc/kit";
+import { ProfileRpc } from "@/server/rpc/profile";
 import { TopicRpc } from "@/server/rpc/topic";
 
 const MaterialDialog = lazy(() =>
@@ -172,6 +176,9 @@ export function GoalMapEditor() {
 		...KitRpc.getKitStatus(goalMapId),
 		enabled: !isNewMap,
 	});
+	const { data: currentUser } = useRpcQuery(ProfileRpc.getMe());
+	const reviewOwnerId = currentUser?.id ?? null;
+	const reviewReady = !isNewMap && activeSegments.length > 0 && reviewOwnerId !== null;
 
 	const [segmentsOpen, setSegmentsOpen] = useState(false);
 	const [penMode, setPenMode] = useState(false);
@@ -189,31 +196,28 @@ export function GoalMapEditor() {
 
 	// â”€â”€ Student review mode â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	// Preview of exactly what the student sees in the learner-map editor: no
-	// segment frames, the same segment pill bar, one segment at a time. The
-	// canvas is read-only so teachers can verify their segmentation before
-	// assigning without accidentally modifying the map.
-	const [reviewMode, setReviewMode] = useState(false);
-	const [reviewSegmentId, setReviewSegmentId] = useState<string | null>(null);
-	const reviewSegment =
-		reviewSegmentId != null
-			? (activeSegments.find((s) => s.id === reviewSegmentId) ?? null)
-			: null;
-	const reviewHiddenIds = useMemo(() => {
-		const hidden = new Set<string>();
-		if (reviewMode && reviewSegment) {
-			const activeIds = new Set(reviewSegment.nodeIds);
-			for (const segment of activeSegments) {
-				for (const nodeId of segment.nodeIds) {
-					if (!activeIds.has(nodeId)) hidden.add(nodeId);
-				}
-			}
-		}
-		return hidden;
-	}, [reviewMode, reviewSegment, activeSegments]);
-	const startReview = useCallback(() => {
-		setReviewSegmentId(null);
-		setReviewMode(true);
-	}, []);
+	// segment frames, the same segment pill bar, and any combination of
+	// segments. The canvas is read-only so teachers can verify their
+	// segmentation before assigning without accidentally modifying the map.
+	const {
+		reviewMode,
+		reviewSegmentIds,
+		toggleReviewSegment,
+		selectAll: selectAllReviewSegments,
+		startReview,
+		exitReview,
+	} = useReviewState({
+		goalMapId,
+		userId: reviewOwnerId,
+		enabled: reviewReady,
+		configId: activeConfig?.id ?? null,
+		onRestoreConfig: setActiveConfigId,
+	});
+	const reviewHiddenIds = useMemo(
+		() =>
+			reviewMode ? hiddenSegmentNodeIds(activeSegments, reviewSegmentIds) : new Set<string>(),
+		[reviewMode, activeSegments, reviewSegmentIds],
+	);
 
 	// ── Simple UI state (local) ──────────────────────────────
 	const [conceptDialogOpen, setConceptDialogOpen] = useAtom(conceptDialogOpenAtom);
@@ -956,12 +960,13 @@ export function GoalMapEditor() {
 	}, [stableEdges, reviewMode, reviewHiddenIds, segmentDraft]);
 
 	// Follow the same behavior as the student editor: fit the viewport to the
-	// active segment whenever review mode starts or the segment changes.
+	// visible segments whenever Review starts, the selection changes, or the
+	// teacher switches to another segmentation configuration.
 	useEffect(() => {
 		if (!reviewMode) return;
 		const timer = setTimeout(() => void fitView({ padding: 0.2, duration: 400 }), 80);
 		return () => clearTimeout(timer);
-	}, [reviewMode, reviewSegmentId, fitView]);
+	}, [reviewMode, reviewSegmentIds, activeConfig?.id, fitView]);
 	const groupSelection = useMemo(() => {
 		let concepts = 0;
 		let hasGroup = false;
@@ -1817,7 +1822,7 @@ export function GoalMapEditor() {
 
 	const handleEscape = useCallback(() => {
 		if (reviewMode) {
-			setReviewMode(false);
+			exitReview();
 			return;
 		}
 		if (segmentDraft) {
@@ -1825,7 +1830,7 @@ export function GoalMapEditor() {
 			return;
 		}
 		setContextMenu(null);
-	}, [reviewMode, segmentDraft, cancelSegmentDraft, setContextMenu]);
+	}, [reviewMode, exitReview, segmentDraft, cancelSegmentDraft, setContextMenu]);
 
 	const handleSaveShortcut = useCallback(() => {
 		if (saving) return;
@@ -1838,12 +1843,12 @@ export function GoalMapEditor() {
 
 	const handleToggleReview = useCallback(() => {
 		if (reviewMode) {
-			setReviewMode(false);
+			exitReview();
 			return;
 		}
-		if (isNewMap || activeSegments.length === 0) return;
+		if (!reviewReady) return;
 		startReview();
-	}, [reviewMode, isNewMap, activeSegments.length, startReview]);
+	}, [reviewMode, reviewReady, startReview, exitReview]);
 
 	const handleTogglePen = useCallback(() => {
 		if (reviewMode) return;
@@ -1897,7 +1902,7 @@ export function GoalMapEditor() {
 	useHotkey(hotkeys["view.zoomReset"], handleZoomReset);
 	useHotkey(hotkeys["view.fit"], handleFit);
 	useHotkey(hotkeys["review.toggle"], handleToggleReview, {
-		enabled: reviewMode || (!isNewMap && activeSegments.length > 0),
+		enabled: reviewMode || reviewReady,
 	});
 	useHotkey(hotkeys["shortcuts.show"], () => setShortcutsOpen(true));
 	useHotkey("Escape", handleEscape);
@@ -2227,58 +2232,40 @@ export function GoalMapEditor() {
 				)}
 
 				{reviewMode ? (
-					<div className="absolute top-3 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm">
-						{activeSegments.map((segment, index) => (
-							<button
-								key={segment.id}
-								type="button"
-								onClick={() => setReviewSegmentId(segment.id)}
-								style={
-									reviewSegment?.id === segment.id && segment.color
-										? {
-												backgroundColor: segment.color,
-												borderColor: segment.color,
-											}
-										: undefined
-								}
-								className={`rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium transition-colors ${
-									reviewSegment?.id === segment.id
-										? "bg-primary text-primary-foreground"
-										: "text-muted-foreground hover:bg-muted"
-								}`}
-								title="Preview this segment as students see it"
-							>
-								<span
-									className="mr-1.5 inline-block size-2 rounded-full align-middle"
-									style={{
-										backgroundColor: segment.color ?? "var(--muted-foreground)",
-									}}
-								/>
-								{index + 1}. {segment.name}
-							</button>
-						))}
-						<button
-							type="button"
-							onClick={() => setReviewSegmentId(null)}
-							className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-								reviewSegment === null
-									? "bg-primary text-primary-foreground"
-									: "text-muted-foreground hover:bg-muted"
-							}`}
-							title="Show all segments"
-						>
-							Semua
-						</button>
-						<span className="mx-1 h-4 w-px bg-border" />
-						<button
-							type="button"
-							onClick={() => setReviewMode(false)}
-							className="rounded-lg bg-foreground px-2.5 py-1 text-xs font-medium text-background transition-colors hover:bg-foreground/85"
-							title="Back to editing (Esc)"
-						>
-							Exit Review
-						</button>
-					</div>
+					<SegmentFilterBar
+						leading={
+							<div className="mr-1 flex items-center gap-2 pl-1">
+								<span className="text-muted-foreground text-xs font-medium">
+									Konfigurasi
+								</span>
+								<Select
+									value={activeConfig?.id ?? ""}
+									onValueChange={setActiveConfigId}
+								>
+									<SelectTrigger
+										className="h-7 w-52 text-xs"
+										aria-label="Konfigurasi segmentasi"
+										title="Pilih konfigurasi segmentasi"
+									>
+										<SelectValue placeholder="Pilih konfigurasi" />
+									</SelectTrigger>
+									<SelectContent>
+										{configs.map((config) => (
+											<SelectItem key={config.id} value={config.id}>
+												{config.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						}
+						segments={activeSegments}
+						selectedIds={reviewSegmentIds}
+						onToggle={toggleReviewSegment}
+						onSelectAll={selectAllReviewSegments}
+						segmentTitle="Add or remove this segment from the preview"
+						onExit={exitReview}
+					/>
 				) : (
 					<EditorToolbar
 						onUndo={handleUndo}
@@ -2301,9 +2288,7 @@ export function GoalMapEditor() {
 						}
 						onOpenSegments={() => setSegmentsOpen(true)}
 						onOpenShortcuts={() => setShortcutsOpen(true)}
-						onToggleReview={
-							!isNewMap && activeSegments.length > 0 ? handleToggleReview : undefined
-						}
+						onToggleReview={reviewReady ? handleToggleReview : undefined}
 						canCreateGroup={groupSelection.concepts >= 1}
 						onCreateGroup={createGroupFromSelection}
 						canUngroup={groupSelection.hasGroup}

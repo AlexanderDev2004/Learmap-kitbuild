@@ -356,8 +356,8 @@ export function SegmentManagerDialog({
 				<DialogHeader>
 					<DialogTitle>Manage Segments</DialogTitle>
 					<DialogDescription>
-						Bagi peta konsep menjadi beberapa segmen. Siswa mengerjakan kit per segmen,
-						satu segmen selesai baru lanjut ke segmen berikutnya.
+						Bagi peta konsep menjadi beberapa segmen. Siswa bisa menampilkan satu segmen
+						atau beberapa segmen sekaligus saat mengerjakan kit.
 					</DialogDescription>
 				</DialogHeader>
 

@@ -338,7 +338,7 @@ function EditorToolbarImpl({
 							onClick={onToggleReview}
 						/>
 					}
-					payload="Preview the map exactly as students see it: one segment at a time, no frames, read-only"
+					payload="Preview the map exactly as students see it: show any combination of segments, no frames, read-only"
 				>
 					<Eye className="size-4" />
 				</TooltipTrigger>

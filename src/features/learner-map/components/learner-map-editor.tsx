@@ -8,8 +8,9 @@ import type { EdgeChange, NodeChange } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { AlertCircle, BookOpenIcon, InfoIcon, X } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { SegmentFilterBar } from "@/components/segment-filter-bar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
 	AlertDialog,
@@ -26,19 +27,21 @@ import { ConceptMapCanvas } from "@/features/kit/components/concept-map-canvas";
 import { SearchNodesPanel } from "@/features/kit/components/search-nodes-panel";
 import { filterSelectChanges } from "@/features/kit/lib/graph-machine";
 import { getLayoutedElements } from "@/features/kit/lib/layout";
+import { hiddenSegmentNodeIds } from "@/features/kit/lib/segment-visibility";
 import { CanvasOnboardingDialog } from "@/features/learner-map/components/canvas-onboarding-dialog";
 import { LearnerToolbar } from "@/features/learner-map/components/learner-toolbar";
 import { MaterialDialog } from "@/features/learner-map/components/material-dialog";
+import { useSegmentSelection } from "@/features/learner-map/hooks/use-segment-selection";
 import type { Node, Edge } from "@/features/learner-map/lib/comparator";
 import { sendSegmentActivityBeacon } from "@/features/learner-map/lib/segment-activity-beacon";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { useStableSerializedValue } from "@/hooks/use-stable-serialized-value";
 import { toast } from "@/lib/error-toast";
 import { areNodesConnected, isValidConnection } from "@/lib/react-flow-types";
-import { cn } from "@/lib/utils";
 import { learnerMapMachine } from "@/machines/learner-map.machine";
 import type { Condition } from "@/machines/learner-map.machine";
 import { LearnerMapRpc } from "@/server/rpc/learner-map";
+import { ProfileRpc } from "@/server/rpc/profile";
 
 const routeApi = getRouteApi("/dashboard/learner-map/$assignmentId/");
 
@@ -59,6 +62,8 @@ export function LearnerMapEditor() {
 	const { data: assignmentData, isLoading } = useRpcQuery(
 		LearnerMapRpc.getAssignmentForStudent({ assignmentId }),
 	);
+	const { data: currentUser } = useRpcQuery(ProfileRpc.getMe());
+	const studentId = currentUser?.id ?? null;
 
 	const condition: Condition =
 		assignmentData?.studyGroup === "experiment"
@@ -88,24 +93,26 @@ export function LearnerMapEditor() {
 	const [onboardingOpen, setOnboardingOpen] = useState(false);
 
 	// Segmented reconstruction: when the teacher defined segments for this
-	// goal map, the student works one segment at a time — only the concepts
-	// of the active segment (plus connectors) are shown on the canvas. The
-	// full map is still saved/scored, so hiding is purely presentational.
-	const segments = (assignmentData?.segments ?? []) as Array<{
-		id: string;
-		name: string;
-		orderIndex: number;
-		color?: string | null;
-		nodeIds: string[];
-	}>;
-	type SegmentSelection = { kind: "auto" } | { kind: "segment"; id: string } | { kind: "all" };
-	const [selection, setSelection] = useState<SegmentSelection>({ kind: "auto" });
-	const activeSegment =
-		selection.kind === "auto"
-			? (segments[0] ?? null)
-			: selection.kind === "all"
-				? null
-				: (segments.find((s) => s.id === selection.id) ?? null);
+	// goal map, the student can show any combination of segments — only the
+	// concepts of the selected segments (plus connectors) are shown on the
+	// canvas. The full map is still saved/scored, so hiding is purely
+	// presentational.
+	const segments = useMemo(
+		() =>
+			(assignmentData?.segments ?? []) as Array<{
+				id: string;
+				name: string;
+				orderIndex: number;
+				color?: string | null;
+				nodeIds: string[];
+			}>,
+		[assignmentData?.segments],
+	);
+	const { selectedSegmentIds, activeSegments, toggleSegment, selectAll } = useSegmentSelection({
+		assignmentId,
+		userId: studentId,
+		segments,
+	});
 
 	// Research logging: report how long the learner stays on each segment so
 	// per-model compliance and time-on-segment can be analysed. Failures stay
@@ -135,7 +142,9 @@ export function LearnerMapEditor() {
 		[assignmentId],
 	);
 
-	const activeSegmentId = activeSegment?.id ?? null;
+	// With several segments visible, the most recently toggled segment owns the
+	// stay: that is the one the learner just chose to work on.
+	const activeSegmentId = activeSegments.at(-1)?.id ?? null;
 	const [pageVisible, setPageVisible] = useState(true);
 
 	useEffect(() => {
@@ -170,15 +179,9 @@ export function LearnerMapEditor() {
 		};
 	}, [flushSegmentTime]);
 
-	const hiddenConceptIds = new Set<string>();
-	if (segments.length > 0 && activeSegment && !isSubmitted) {
-		const activeIds = new Set(activeSegment.nodeIds);
-		for (const segment of segments) {
-			for (const nodeId of segment.nodeIds) {
-				if (!activeIds.has(nodeId)) hiddenConceptIds.add(nodeId);
-			}
-		}
-	}
+	const hiddenConceptIds = isSubmitted
+		? new Set<string>()
+		: hiddenSegmentNodeIds(segments, selectedSegmentIds);
 	const visibleNodes =
 		hiddenConceptIds.size === 0 ? nodes : nodes.filter((n) => !hiddenConceptIds.has(n.id));
 	const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));
@@ -194,7 +197,7 @@ export function LearnerMapEditor() {
 		if (isSubmitted) return;
 		const timer = setTimeout(() => void fitView({ padding: 0.2, duration: 400 }), 80);
 		return () => clearTimeout(timer);
-	}, [selection, isSubmitted, fitView]);
+	}, [selectedSegmentIds, isSubmitted, fitView]);
 
 	useEffect(() => {
 		if (assignmentData && condition === "concept_map" && !isSubmitted) {
@@ -556,53 +559,18 @@ export function LearnerMapEditor() {
 				</AlertDialogContent>
 			</AlertDialog>
 			<div className="bg-card relative h-full overflow-hidden -mx-4">
-				{segments.length > 0 && condition === "concept_map" && !isSubmitted && (
-					<div className="absolute top-3 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 flex-wrap justify-center gap-1.5 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm">
-						{segments.map((segment, index) => (
-							<button
-								key={segment.id}
-								type="button"
-								onClick={() => setSelection({ kind: "segment", id: segment.id })}
-								style={
-									activeSegment?.id === segment.id && segment.color
-										? {
-												backgroundColor: segment.color,
-												borderColor: segment.color,
-											}
-										: undefined
-								}
-								className={cn(
-									"rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium transition-colors",
-									activeSegment?.id === segment.id
-										? "bg-primary text-primary-foreground"
-										: "text-muted-foreground hover:bg-muted",
-								)}
-								title="Reconstruct the concepts of this segment"
-							>
-								<span
-									className="mr-1.5 inline-block size-2 rounded-full align-middle"
-									style={{
-										backgroundColor: segment.color ?? "var(--muted-foreground)",
-									}}
-								/>
-								{index + 1}. {segment.name}
-							</button>
-						))}
-						<button
-							type="button"
-							onClick={() => setSelection({ kind: "all" })}
-							className={cn(
-								"rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-								activeSegment === null
-									? "bg-primary text-primary-foreground"
-									: "text-muted-foreground hover:bg-muted",
-							)}
-							title="Show all segments"
-						>
-							Semua
-						</button>
-					</div>
-				)}
+				{segments.length > 0 &&
+					condition === "concept_map" &&
+					!isSubmitted &&
+					studentId !== null && (
+						<SegmentFilterBar
+							segments={segments}
+							selectedIds={selectedSegmentIds}
+							onToggle={toggleSegment}
+							onSelectAll={selectAll}
+							segmentTitle="Add or remove this segment from the canvas"
+						/>
+					)}
 				<ConceptMapCanvas
 					nodes={visibleNodes}
 					edges={visibleEdges}
