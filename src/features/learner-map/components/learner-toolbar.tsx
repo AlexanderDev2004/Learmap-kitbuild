@@ -22,6 +22,7 @@ interface LearnerToolbarProps {
 	onRedo: () => void;
 	onZoomIn: () => void;
 	onZoomOut: () => void;
+	onResetZoom: () => void;
 	onFit: () => void;
 	onSearch: () => void;
 	onMaterial: () => void;
@@ -41,6 +42,7 @@ const LearnerToolbar = memo(function LearnerToolbar({
 	onRedo,
 	onZoomIn,
 	onZoomOut,
+	onResetZoom,
 	onFit,
 	onSearch,
 	onMaterial,
@@ -69,7 +71,9 @@ const LearnerToolbar = memo(function LearnerToolbar({
 				<ZoomButtons
 					onZoomIn={onZoomIn}
 					onZoomOut={onZoomOut}
+					onResetZoom={onResetZoom}
 					onFit={onFit}
+					showZoomPercent
 					handle={tooltipHandle}
 				/>
 

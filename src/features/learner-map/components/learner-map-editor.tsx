@@ -48,7 +48,7 @@ export function LearnerMapEditor() {
 	const { assignmentId } = routeApi.useParams();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const { zoomIn: rfZoomIn, zoomOut: rfZoomOut, fitView } = useReactFlow();
+	const { zoomIn: rfZoomIn, zoomOut: rfZoomOut, zoomTo, fitView } = useReactFlow();
 
 	const [snapshot, send] = useMachine(learnerMapMachine);
 
@@ -380,6 +380,7 @@ export function LearnerMapEditor() {
 
 	const zoomIn = useCallback(() => void rfZoomIn(), [rfZoomIn]);
 	const zoomOut = useCallback(() => void rfZoomOut(), [rfZoomOut]);
+	const resetZoom = useCallback(() => void zoomTo(1, { duration: 200 }), [zoomTo]);
 	const fit = useCallback(() => void fitView({ padding: 0.2 }), [fitView]);
 
 	const autoLayout = useCallback(() => {
@@ -627,6 +628,7 @@ export function LearnerMapEditor() {
 					onRedo={handleRedo}
 					onZoomIn={zoomIn}
 					onZoomOut={zoomOut}
+					onResetZoom={resetZoom}
 					onFit={fit}
 					onSearch={handleSearchOpen}
 					onMaterial={handleMaterialOpen}

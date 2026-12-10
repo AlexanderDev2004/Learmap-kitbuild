@@ -1,3 +1,4 @@
+import { useStore } from "@xyflow/react";
 import {
 	Maximize2Icon,
 	MinusIcon,
@@ -8,7 +9,8 @@ import {
 	Undo2Icon,
 } from "lucide-react";
 
-import type { TooltipTriggerProps } from "@/components/ui/tooltip";
+import { TooltipTrigger, type TooltipTriggerProps } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 import { ToolbarButton } from "./toolbar-button";
 
@@ -54,13 +56,66 @@ interface ZoomButtonsProps {
 	onZoomOut: () => void;
 	onFit: () => void;
 	handle: TooltipTriggerProps["handle"];
+	/** Show the live zoom percentage, clickable to reset to 100%. */
+	showZoomPercent?: boolean;
+	onResetZoom?: () => void;
 }
 
-export function ZoomButtons({ onZoomIn, onZoomOut, onFit, handle }: ZoomButtonsProps) {
+function ZoomPercent({
+	handle,
+	onReset,
+}: {
+	handle: TooltipTriggerProps["handle"];
+	onReset?: () => void;
+}) {
+	const zoom = useStore((state) => state.transform[2]);
+	const percent = Math.round(zoom * 100);
+	const isReset = percent === 100;
+
+	return (
+		<TooltipTrigger
+			handle={handle}
+			render={
+				<button
+					aria-label={`Zoom ${percent}%, reset ke 100%`}
+					className={cn(
+						"hidden h-8 min-w-11 items-center justify-center rounded-md px-1.5 font-mono text-[11px] font-medium tabular-nums transition-colors disabled:pointer-events-none sm:inline-flex",
+						isReset
+							? "text-muted-foreground hover:bg-accent hover:text-foreground"
+							: "bg-primary/10 font-semibold text-primary ring-1 ring-primary/30 hover:bg-primary/15",
+					)}
+					data-testid="zoom-percent"
+					data-zoomed={!isReset}
+					disabled={!onReset}
+					onClick={onReset}
+					type="button"
+				/>
+			}
+			payload={`Zoom ${percent}%: klik untuk reset ke 100%`}
+		>
+			<span
+				key={percent}
+				className="animate-in zoom-in-95 duration-150 ease-out inline-flex items-center justify-center"
+			>
+				{percent}%
+			</span>
+		</TooltipTrigger>
+	);
+}
+
+export function ZoomButtons({
+	onZoomIn,
+	onZoomOut,
+	onFit,
+	handle,
+	showZoomPercent = false,
+	onResetZoom,
+}: ZoomButtonsProps) {
 	return (
 		<>
 			<ToolbarButton icon={PlusIcon} label="Zoom In" onClick={onZoomIn} handle={handle} />
 			<ToolbarButton icon={MinusIcon} label="Zoom Out" onClick={onZoomOut} handle={handle} />
+			{showZoomPercent && <ZoomPercent handle={handle} onReset={onResetZoom} />}
 			<ToolbarButton
 				icon={Maximize2Icon}
 				label="Fit to View"

@@ -1,3 +1,4 @@
+import { useAppHotkeys } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import {
@@ -7,6 +8,7 @@ import {
 	Eye,
 	FileX2,
 	Group,
+	Keyboard,
 	Layers,
 	Link2,
 	Loader2,
@@ -58,6 +60,7 @@ import {
 	linkDialogOpenAtom,
 	searchOpenAtom,
 } from "../lib/atoms";
+import { EditorOverlayHotkeys, GoalMapHotkeyHint } from "./editor-hotkeys";
 
 export type EditorToolbarProps = {
 	onUndo: () => void;
@@ -66,6 +69,7 @@ export type EditorToolbarProps = {
 	canRedo: boolean;
 	onZoomIn: () => void;
 	onZoomOut: () => void;
+	onResetZoom: () => void;
 	onFit: () => void;
 	onCenterMap: () => void;
 	onAutoLayout: () => void;
@@ -76,6 +80,7 @@ export type EditorToolbarProps = {
 	goalMapId?: string;
 	onDeleted?: () => void;
 	onOpenSegments?: () => void;
+	onOpenShortcuts?: () => void;
 	onToggleReview?: () => void;
 	canCreateGroup: boolean;
 	onCreateGroup: () => void;
@@ -95,6 +100,7 @@ function EditorToolbarImpl({
 	canRedo,
 	onZoomIn,
 	onZoomOut,
+	onResetZoom,
 	onFit,
 	onCenterMap,
 	onAutoLayout,
@@ -105,6 +111,7 @@ function EditorToolbarImpl({
 	goalMapId,
 	onDeleted,
 	onOpenSegments,
+	onOpenShortcuts,
 	onToggleReview,
 	canCreateGroup,
 	onCreateGroup,
@@ -120,6 +127,7 @@ function EditorToolbarImpl({
 	const setSearchOpen = useSetAtom(searchOpenAtom);
 	const { setSaveOpen, setSaveAsOpen } = useSaveDialog();
 	const [deleteOpen, setDeleteOpen] = useState(false);
+	const hotkeys = useAppHotkeys();
 
 	const deleteGoalMapMutation = useRpcMutation(GoalMapRpc.deleteGoalMap(), {
 		operation: "delete goal map",
@@ -207,7 +215,9 @@ function EditorToolbarImpl({
 			<ZoomButtons
 				onZoomIn={onZoomIn}
 				onZoomOut={onZoomOut}
+				onResetZoom={onResetZoom}
 				onFit={onFit}
+				showZoomPercent
 				handle={tooltipHandle}
 			/>
 
@@ -221,6 +231,13 @@ function EditorToolbarImpl({
 				icon={Search}
 				label="Search nodes"
 				onClick={() => setSearchOpen(true)}
+				handle={tooltipHandle}
+			/>
+			<ToolbarButton
+				icon={Keyboard}
+				label="Keyboard shortcuts"
+				onClick={onOpenShortcuts}
+				disabled={!onOpenShortcuts}
 				handle={tooltipHandle}
 			/>
 			<ToolbarButton
@@ -359,6 +376,10 @@ function EditorToolbarImpl({
 						<Save className="size-4" />
 					)}
 					Save
+					<GoalMapHotkeyHint
+						hotkey={hotkeys["map.save"]}
+						className="ml-1 hidden xl:inline-flex"
+					/>
 				</Button>
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
@@ -422,7 +443,9 @@ function EditorToolbarImpl({
 			<ZoomButtons
 				onZoomIn={onZoomIn}
 				onZoomOut={onZoomOut}
+				onResetZoom={onResetZoom}
 				onFit={onFit}
+				showZoomPercent
 				handle={tooltipHandle}
 			/>
 
@@ -450,6 +473,10 @@ function EditorToolbarImpl({
 					<DropdownMenuItem onClick={() => setSearchOpen(true)}>
 						<Search className="size-4 mr-2" />
 						Search Nodes
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={onOpenShortcuts} disabled={!onOpenShortcuts}>
+						<Keyboard className="size-4 mr-2" />
+						Keyboard Shortcuts
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={onAutoLayout}>
 						<Shuffle className="size-4 mr-2" />
@@ -522,34 +549,36 @@ function EditorToolbarImpl({
 				<TooltipContent handle={tooltipHandle} />
 			</div>
 
-			<Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>Delete Goal Map</DialogTitle>
-						<DialogDescription>
-							Are you sure you want to delete this goal map? This action cannot be
-							undone.
-						</DialogDescription>
-					</DialogHeader>
-					<DialogFooter>
-						<Button variant="outline" onClick={() => setDeleteOpen(false)}>
-							Cancel
-						</Button>
-						<Button
-							variant="destructive"
-							onClick={() => {
-								if (goalMapId) deleteGoalMapMutation.mutate({ goalMapId });
-							}}
-							disabled={deleteGoalMapMutation.isPending}
-						>
-							{deleteGoalMapMutation.isPending && (
-								<Loader2 className="mr-2 size-4 animate-spin" />
-							)}
-							Delete
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			<EditorOverlayHotkeys open={deleteOpen}>
+				<Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>Delete Goal Map</DialogTitle>
+							<DialogDescription>
+								Are you sure you want to delete this goal map? This action cannot be
+								undone.
+							</DialogDescription>
+						</DialogHeader>
+						<DialogFooter>
+							<Button variant="outline" onClick={() => setDeleteOpen(false)}>
+								Cancel
+							</Button>
+							<Button
+								variant="destructive"
+								onClick={() => {
+									if (goalMapId) deleteGoalMapMutation.mutate({ goalMapId });
+								}}
+								disabled={deleteGoalMapMutation.isPending}
+							>
+								{deleteGoalMapMutation.isPending && (
+									<Loader2 className="mr-2 size-4 animate-spin" />
+								)}
+								Delete
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+			</EditorOverlayHotkeys>
 		</TooltipProvider>
 	);
 }

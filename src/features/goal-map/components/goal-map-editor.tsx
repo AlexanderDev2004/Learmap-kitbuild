@@ -1,3 +1,4 @@
+import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useMachine } from "@xstate/react";
@@ -19,6 +20,13 @@ import {
 } from "@/components/ui/select";
 import { AddConceptDialog } from "@/features/goal-map/components/add-concept-dialog";
 import { AddLinkDialog } from "@/features/goal-map/components/add-link-dialog";
+import {
+	EditorOverlayEscapeHotkey,
+	EditorOverlayHotkeys,
+	GoalMapHotkeyHints,
+	GoalMapHotkeysProvider,
+} from "@/features/goal-map/components/editor-hotkeys";
+import { EditorShortcutsDialog } from "@/features/goal-map/components/editor-shortcuts-dialog";
 import { EditorToolbar } from "@/features/goal-map/components/editor-toolbar";
 import { PenFrameOverlay } from "@/features/goal-map/components/pen-frame-overlay";
 import { SaveDialog, WarningsPanel } from "@/features/goal-map/components/save-dialog";
@@ -116,7 +124,7 @@ type SegmentConflictState = {
 };
 
 export function GoalMapEditor() {
-	const { getViewport, getNodes, zoomIn, zoomOut, fitView, setCenter } = useReactFlow();
+	const { getViewport, getNodes, zoomIn, zoomOut, zoomTo, fitView, setCenter } = useReactFlow();
 	const { goalMapId } = routeApi.useParams();
 	const navigate = useNavigate();
 	const isNewMap = goalMapId === "new";
@@ -211,12 +219,14 @@ export function GoalMapEditor() {
 	const [conceptDialogOpen, setConceptDialogOpen] = useAtom(conceptDialogOpenAtom);
 	const [linkDialogOpen, setLinkDialogOpen] = useAtom(linkDialogOpenAtom);
 	const [searchOpen, setSearchOpen] = useAtom(searchOpenAtom);
+	const [shortcutsOpen, setShortcutsOpen] = useState(false);
 	const [, setContextMenu] = useAtom(contextMenuAtom);
 	const [editNode, setEditNode] = useAtom(editNodeAtom);
 	const [materialImages, setMaterialImages] = useAtom(imagesAtom);
 	const materialText = useAtomValue(materialTextAtom);
 	const setMaterialText = useSetAtom(materialTextAtom);
 	const materialDialogOpen = useAtomValue(materialDialogOpenAtom);
+	const setMaterialDialogOpen = useSetAtom(materialDialogOpenAtom);
 
 	const {
 		saveMeta,
@@ -605,6 +615,7 @@ export function GoalMapEditor() {
 
 	const handleZoomIn = useCallback(() => void zoomIn(), [zoomIn]);
 	const handleZoomOut = useCallback(() => void zoomOut(), [zoomOut]);
+	const handleZoomReset = useCallback(() => void zoomTo(1, { duration: 200 }), [zoomTo]);
 	const handleFit = useCallback(() => void fitView({ padding: 0.2 }), [fitView]);
 	const centerMap = useCallback(() => void fitView({ padding: 0.2 }), [fitView]);
 
@@ -1785,16 +1796,6 @@ export function GoalMapEditor() {
 	const handleUndo = useCallback(() => send({ type: "UNDO" }), [send]);
 	const handleRedo = useCallback(() => send({ type: "REDO" }), [send]);
 
-	// Ignore Delete/Backspace while the user is typing in an input, textarea,
-	// or contenteditable element so text editing never deletes map nodes.
-	const readOnlyTyping = useCallback((e: KeyboardEvent) => {
-		const target = e.target as HTMLElement | null;
-		if (!target) return false;
-		const tag = target.tagName;
-		if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-		return target.isContentEditable;
-	}, []);
-
 	// React Flow reports the authoritative selection here; mirror it into
 	// selectedIdSet so the Frame/Unframe/Delete toolbar state stays correct.
 	const handleSelectionChange = useCallback(
@@ -1811,62 +1812,95 @@ export function GoalMapEditor() {
 		[segmentDraft],
 	);
 
-	useEffect(() => {
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === "Escape") {
-				if (reviewMode) {
-					setReviewMode(false);
-					return;
-				}
-				if (segmentDraft) {
-					cancelSegmentDraft();
-					return;
-				}
-				setContextMenu(null);
-			}
-			// Review mode is read-only: undo/redo/save/delete shortcuts must
-			// not touch the map while previewing.
-			if (reviewMode) return;
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-				e.preventDefault();
-				if (saving) return;
-				if (isNewMap || !saveMeta.name.trim()) {
-					setSaveOpen(true);
-				} else {
-					doSave({ topicId: saveMeta.topicId, name: saveMeta.name.trim() });
-				}
-			}
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-				e.preventDefault();
-				handleUndo();
-			}
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
-				e.preventDefault();
-				handleRedo();
-			}
-			// Delete/Backspace removes the current selection; a selected frame is
-			// released (members keep their positions) instead of being destroyed.
-			if ((e.key === "Delete" || e.key === "Backspace") && !readOnlyTyping(e)) {
-				handleDeleteSelected();
-			}
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [
-		reviewMode,
-		saving,
-		doSave,
-		saveMeta,
-		isNewMap,
-		setSaveOpen,
-		setContextMenu,
-		handleUndo,
-		handleRedo,
-		handleDeleteSelected,
-		readOnlyTyping,
-		segmentDraft,
-		cancelSegmentDraft,
-	]);
+	const canUndo = snapshot.context.pointer > 0;
+	const canRedo = snapshot.context.pointer < snapshot.context.history.length - 1;
+
+	const handleEscape = useCallback(() => {
+		if (reviewMode) {
+			setReviewMode(false);
+			return;
+		}
+		if (segmentDraft) {
+			cancelSegmentDraft();
+			return;
+		}
+		setContextMenu(null);
+	}, [reviewMode, segmentDraft, cancelSegmentDraft, setContextMenu]);
+
+	const handleSaveShortcut = useCallback(() => {
+		if (saving) return;
+		if (isNewMap || !saveMeta.name.trim()) {
+			setSaveOpen(true);
+			return;
+		}
+		doSave({ topicId: saveMeta.topicId, name: saveMeta.name.trim() });
+	}, [saving, isNewMap, saveMeta.name, saveMeta.topicId, setSaveOpen, doSave]);
+
+	const handleToggleReview = useCallback(() => {
+		if (reviewMode) {
+			setReviewMode(false);
+			return;
+		}
+		if (isNewMap || activeSegments.length === 0) return;
+		startReview();
+	}, [reviewMode, isNewMap, activeSegments.length, startReview]);
+
+	const handleTogglePen = useCallback(() => {
+		if (reviewMode) return;
+		if (penMode) {
+			toast.info("Gunakan OK atau Cancel pada frame untuk menyelesaikan.");
+			return;
+		}
+		setPenMode(true);
+	}, [penMode, reviewMode]);
+
+	const hotkeys = useAppHotkeys();
+
+	useHotkey(hotkeys["concept.add"], () => setConceptDialogOpen(true), {
+		enabled: !reviewMode,
+	});
+	useHotkey(hotkeys["link.add"], () => setLinkDialogOpen(true), {
+		enabled: !reviewMode,
+	});
+	useHotkey(hotkeys["material.add"], () => setMaterialDialogOpen(true), {
+		enabled: !reviewMode,
+	});
+	useHotkey(hotkeys["node.search"], () => setSearchOpen(true), {
+		enabled: !reviewMode,
+	});
+	useHotkey(hotkeys["map.save"], handleSaveShortcut, {
+		enabled: !reviewMode && !saving,
+	});
+	useHotkey(hotkeys["edit.undo"], handleUndo, {
+		enabled: !reviewMode && canUndo,
+		ignoreInputs: true,
+	});
+	useHotkey(hotkeys["edit.redo"], handleRedo, {
+		enabled: !reviewMode && canRedo,
+		ignoreInputs: true,
+	});
+	useHotkey(hotkeys["selection.delete"], handleDeleteSelected, {
+		enabled: !reviewMode,
+		ignoreInputs: true,
+	});
+	useHotkey(hotkeys["selection.frame"], createGroupFromSelection, {
+		enabled: !reviewMode && groupSelection.concepts >= 1,
+	});
+	useHotkey(hotkeys["selection.ungroup"], ungroupSelected, {
+		enabled: !reviewMode && groupSelection.hasGroup,
+	});
+	useHotkey(hotkeys["tool.pen"], handleTogglePen, {
+		enabled: !reviewMode && !penMode,
+	});
+	useHotkey(hotkeys["view.zoomIn"], handleZoomIn);
+	useHotkey(hotkeys["view.zoomOut"], handleZoomOut);
+	useHotkey(hotkeys["view.zoomReset"], handleZoomReset);
+	useHotkey(hotkeys["view.fit"], handleFit);
+	useHotkey(hotkeys["review.toggle"], handleToggleReview, {
+		enabled: reviewMode || (!isNewMap && activeSegments.length > 0),
+	});
+	useHotkey(hotkeys["shortcuts.show"], () => setShortcutsOpen(true));
+	useHotkey("Escape", handleEscape);
 
 	// ── Dialogs and handlers ──────────────────────────────────
 	const handleAddConcept = useCallback(
@@ -1899,87 +1933,103 @@ export function GoalMapEditor() {
 		[doSave, generateNewId, setSaveAsOpen, updateMeta],
 	);
 
-	const canUndo = snapshot.context.pointer > 0;
-	const canRedo = snapshot.context.pointer < snapshot.context.history.length - 1;
-
 	return (
 		<div className="h-full relative">
-			<AddConceptDialog
-				open={conceptDialogOpen}
-				defaultColor={DEFAULT_COLOR}
-				onCancel={() => setConceptDialogOpen(false)}
-				onConfirm={handleAddConcept}
-			/>
-			<AddLinkDialog
-				open={linkDialogOpen}
-				onCancel={() => setLinkDialogOpen(false)}
-				onConfirm={handleAddLink}
-			/>
-			<AddConceptDialog
-				open={editNode?.type === "text"}
-				editMode
-				initialLabel={editNode?.type === "text" ? editNode.label : ""}
-				initialColor={
-					editNode?.type === "text" && editNode.color
-						? getColorByValue(editNode.color)
-						: undefined
-				}
-				onCancel={() => setEditNode(null)}
-				onConfirm={(data) =>
-					handleEditNodeConfirm({ label: data.label, color: data.color?.value })
-				}
-			/>
-			<AddLinkDialog
-				open={editNode?.type === "connector"}
-				editMode
-				initialLabel={editNode?.type === "connector" ? editNode.label : ""}
-				onCancel={() => setEditNode(null)}
-				onConfirm={(data) => handleEditNodeConfirm(data)}
-			/>
+			<GoalMapHotkeyHints />
+			<EditorOverlayHotkeys open={conceptDialogOpen}>
+				<AddConceptDialog
+					open={conceptDialogOpen}
+					defaultColor={DEFAULT_COLOR}
+					onCancel={() => setConceptDialogOpen(false)}
+					onConfirm={handleAddConcept}
+				/>
+			</EditorOverlayHotkeys>
+			<EditorOverlayHotkeys open={linkDialogOpen}>
+				<AddLinkDialog
+					open={linkDialogOpen}
+					onCancel={() => setLinkDialogOpen(false)}
+					onConfirm={handleAddLink}
+				/>
+			</EditorOverlayHotkeys>
+			<EditorOverlayHotkeys open={editNode?.type === "text"}>
+				<AddConceptDialog
+					open={editNode?.type === "text"}
+					editMode
+					initialLabel={editNode?.type === "text" ? editNode.label : ""}
+					initialColor={
+						editNode?.type === "text" && editNode.color
+							? getColorByValue(editNode.color)
+							: undefined
+					}
+					onCancel={() => setEditNode(null)}
+					onConfirm={(data) =>
+						handleEditNodeConfirm({ label: data.label, color: data.color?.value })
+					}
+				/>
+			</EditorOverlayHotkeys>
+			<EditorOverlayHotkeys open={editNode?.type === "connector"}>
+				<AddLinkDialog
+					open={editNode?.type === "connector"}
+					editMode
+					initialLabel={editNode?.type === "connector" ? editNode.label : ""}
+					onCancel={() => setEditNode(null)}
+					onConfirm={(data) => handleEditNodeConfirm(data)}
+				/>
+			</EditorOverlayHotkeys>
 			{materialDialogOpen && (
-				<Suspense fallback={null}>
-					<MaterialDialog
-						key={`${materialText.slice(0, 50)}-${materialImages.length}`}
-						goalMapId={goalMapId}
-						materialText={materialText}
-						materialImages={materialImages}
-					/>
-				</Suspense>
+				<EditorOverlayHotkeys>
+					<Suspense fallback={null}>
+						<MaterialDialog
+							key={`${materialText.slice(0, 50)}-${materialImages.length}`}
+							goalMapId={goalMapId}
+							materialText={materialText}
+							materialImages={materialImages}
+						/>
+					</Suspense>
+				</EditorOverlayHotkeys>
 			)}
-			<SaveDialog
-				open={saveOpen}
-				saving={saving}
-				topics={topics ?? []}
-				topicsLoading={topicsLoading}
-				defaultTopicId={saveMeta.topicId}
-				defaultName={saveMeta.name}
-				onCancel={() => setSaveOpen(false)}
-				onConfirm={async (meta) => {
-					doSave(meta);
-					setSaveOpen(false);
-					updateMeta(meta);
-				}}
-			/>
-			<SaveDialog
-				open={saveAsOpen}
-				saving={saving}
-				topics={topics ?? []}
-				topicsLoading={topicsLoading}
-				defaultTopicId={saveMeta.topicId}
-				defaultName={saveMeta.name ? `${saveMeta.name} (copy)` : ""}
-				defaultDescription={saveMeta.description}
-				onCancel={() => setSaveAsOpen(false)}
-				onConfirm={handleSaveAs}
-			/>
+			<EditorOverlayHotkeys open={saveOpen}>
+				<SaveDialog
+					open={saveOpen}
+					saving={saving}
+					topics={topics ?? []}
+					topicsLoading={topicsLoading}
+					defaultTopicId={saveMeta.topicId}
+					defaultName={saveMeta.name}
+					onCancel={() => setSaveOpen(false)}
+					onConfirm={async (meta) => {
+						doSave(meta);
+						setSaveOpen(false);
+						updateMeta(meta);
+					}}
+				/>
+			</EditorOverlayHotkeys>
+			<EditorOverlayHotkeys open={saveAsOpen}>
+				<SaveDialog
+					open={saveAsOpen}
+					saving={saving}
+					topics={topics ?? []}
+					topicsLoading={topicsLoading}
+					defaultTopicId={saveMeta.topicId}
+					defaultName={saveMeta.name ? `${saveMeta.name} (copy)` : ""}
+					defaultDescription={saveMeta.description}
+					onCancel={() => setSaveAsOpen(false)}
+					onConfirm={handleSaveAs}
+				/>
+			</EditorOverlayHotkeys>
 
 			{!isNewMap && (
-				<SegmentManagerDialog
-					isOpen={segmentsOpen}
-					onOpenChange={setSegmentsOpen}
-					goalMapId={goalMapId}
-					nodes={nodes}
-				/>
+				<EditorOverlayHotkeys open={segmentsOpen}>
+					<SegmentManagerDialog
+						isOpen={segmentsOpen}
+						onOpenChange={setSegmentsOpen}
+						goalMapId={goalMapId}
+						nodes={nodes}
+					/>
+				</EditorOverlayHotkeys>
 			)}
+
+			<EditorShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
 			<div className="absolute top-20 left-4 z-20 max-w-md">
 				<WarningsPanel warnings={saveWarnings} onClear={clearWarnings} />
@@ -2009,19 +2059,27 @@ export function GoalMapEditor() {
 					onSelectionChange={handleSelectionChange}
 					readOnly={reviewMode}
 				>
-					<SearchNodesPanel
-						open={searchOpen}
-						nodes={stableNodes}
-						onClose={() => setSearchOpen(false)}
-						onSelectNode={selectNode}
-					/>
+					<EditorOverlayHotkeys open={searchOpen}>
+						<SearchNodesPanel
+							open={searchOpen}
+							nodes={stableNodes}
+							onClose={() => setSearchOpen(false)}
+							onSelectNode={selectNode}
+						/>
+						<EditorOverlayEscapeHotkey
+							enabled={searchOpen}
+							onEscape={() => setSearchOpen(false)}
+						/>
+					</EditorOverlayHotkeys>
 				</ConceptMapCanvas>
 
 				{penMode && !reviewMode && (
-					<PenFrameOverlay
-						onComplete={createSegmentFromOutline}
-						onCancel={() => setPenMode(false)}
-					/>
+					<EditorOverlayHotkeys>
+						<PenFrameOverlay
+							onComplete={createSegmentFromOutline}
+							onCancel={() => setPenMode(false)}
+						/>
+					</EditorOverlayHotkeys>
 				)}
 
 				{!reviewMode && configs.length > 0 && (
@@ -2229,6 +2287,7 @@ export function GoalMapEditor() {
 						canRedo={canRedo}
 						onZoomIn={handleZoomIn}
 						onZoomOut={handleZoomOut}
+						onResetZoom={handleZoomReset}
 						onFit={handleFit}
 						onCenterMap={centerMap}
 						onAutoLayout={handleAutoLayout}
@@ -2241,23 +2300,16 @@ export function GoalMapEditor() {
 							void navigate({ to: "/dashboard/goal-map", replace: true })
 						}
 						onOpenSegments={() => setSegmentsOpen(true)}
+						onOpenShortcuts={() => setShortcutsOpen(true)}
 						onToggleReview={
-							!isNewMap && activeSegments.length > 0 ? startReview : undefined
+							!isNewMap && activeSegments.length > 0 ? handleToggleReview : undefined
 						}
 						canCreateGroup={groupSelection.concepts >= 1}
 						onCreateGroup={createGroupFromSelection}
 						canUngroup={groupSelection.hasGroup}
 						onUngroup={ungroupSelected}
 						penMode={penMode}
-						onTogglePen={() => {
-							if (penMode) {
-								toast.info(
-									"Gunakan OK atau Cancel pada frame untuk menyelesaikan.",
-								);
-								return;
-							}
-							setPenMode(true);
-						}}
+						onTogglePen={handleTogglePen}
 					/>
 				)}
 			</div>
@@ -2268,7 +2320,9 @@ export function GoalMapEditor() {
 export function GoalMapEditorWrapper() {
 	return (
 		<ReactFlowProvider>
-			<GoalMapEditor />
+			<GoalMapHotkeysProvider>
+				<GoalMapEditor />
+			</GoalMapHotkeysProvider>
 		</ReactFlowProvider>
 	);
 }
