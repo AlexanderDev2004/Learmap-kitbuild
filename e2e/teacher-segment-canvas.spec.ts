@@ -119,14 +119,11 @@ async function openPanel(page: Page, panel: Locator) {
 }
 
 async function createTestConfig(page: Page, panel: Locator, name: string) {
-	await panel.getByRole("button", { name: "Buka pengelolaan segmen lanjutan" }).click();
-	const dialog = page.getByRole("dialog");
-	await dialog.getByRole("button", { name: "Konfigurasi baru" }).click();
-	await dialog.getByRole("textbox", { name: "Nama konfigurasi" }).fill(name);
-	await dialog.getByRole("button", { name: "Simpan", exact: true }).click();
-	await expect(dialog.getByRole("combobox")).toContainText(name, { timeout: 10_000 });
-	await dialog.getByRole("button", { name: "Close" }).click();
-	await expect(dialog).toBeHidden();
+	await page.getByRole("button", { name: "Konfigurasi baru" }).click();
+	const input = page.getByRole("textbox", { name: "Nama konfigurasi" });
+	await input.fill(name);
+	await page.getByRole("button", { name: "Simpan nama konfigurasi" }).click();
+	await expect(page.getByRole("combobox").first()).toContainText(name, { timeout: 10_000 });
 	await expect(panel.getByText(name)).toBeVisible();
 }
 
@@ -266,10 +263,19 @@ test.describe("Teacher - Segment canvas interactions", () => {
 		if (!chain) return;
 
 		const configName = `Canvas Uji ${Date.now()}`;
+		let activeConfigName = configName;
 		let configCreated = false;
 		try {
 			await createTestConfig(page, panel, configName);
 			configCreated = true;
+
+			// Konfigurasi aktif bisa diganti namanya langsung dari toolbar.
+			await page.getByRole("button", { name: "Ganti nama konfigurasi" }).click();
+			const configNameInput = page.getByRole("textbox", { name: "Nama konfigurasi" });
+			await configNameInput.fill(`${configName} Baru`);
+			await page.getByRole("button", { name: "Simpan nama konfigurasi" }).click();
+			await expect(panel.getByText(`${configName} Baru`)).toBeVisible();
+			activeConfigName = `${configName} Baru`;
 
 			await panel.getByRole("button", { name: "Tambah Segmen", exact: true }).click();
 			await expect(panel.getByText("Draft segmen")).toBeVisible();
@@ -299,9 +305,34 @@ test.describe("Teacher - Segment canvas interactions", () => {
 			await expect(selectedText).toHaveText(`${selectedBefore} dipilih`);
 
 			await dragAndResizeDraftFrame(page, panel, frame);
+
+			// Simpan lalu edit segment yang sama: konsep dan link tersimpan
+			// harus muncul kembali sebagai pilihan, termasuk link yang bisa
+			// diubah lewat garis koneksinya di canvas.
+			await waitForToastsToClear(page);
+			await panel.getByRole("button", { name: "Simpan Segmen", exact: true }).click();
+			await expect(panel.getByText("1. Segmen 1")).toBeVisible({ timeout: 10_000 });
+			await panel.getByRole("button", { name: /^Edit Segmen 1/ }).click();
+			await expect(selectedText).toHaveText("3 dipilih");
+
+			await node(chain.connector).click();
+			await expect(selectedText).toHaveText("2 dipilih");
+
+			await node(chain.connector).click();
+			await expect(selectedText).toHaveText("3 dipilih");
+
+			const edgePath = page.locator(
+				`.react-flow__edge[aria-label="Edge from ${chain.left} to ${chain.connector}"] .react-flow__edge-path`,
+			);
+			if ((await edgePath.count()) > 0) {
+				await edgePath.click({ force: true });
+				await expect(selectedText).toHaveText("2 dipilih");
+				await edgePath.click({ force: true });
+				await expect(selectedText).toHaveText("3 dipilih");
+			}
 		} finally {
 			if (configCreated) {
-				await deleteTestConfig(page, panel, configName).catch((error) => {
+				await deleteTestConfig(page, panel, activeConfigName).catch((error) => {
 					console.warn("Canvas test cleanup failed:", error);
 				});
 			}

@@ -1,14 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useMachine } from "@xstate/react";
-import type { Connection, NodeMouseHandler } from "@xyflow/react";
+import type { Connection, EdgeMouseHandler, NodeMouseHandler } from "@xyflow/react";
 import { applyEdgeChanges, applyNodeChanges, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { PanelRight } from "lucide-react";
+import { Check, PanelRight, Pencil, Plus, X } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, lazy } from "react";
 
 import "@xyflow/react/dist/style.css";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -166,6 +167,10 @@ export function GoalMapEditor() {
 
 	const [segmentsOpen, setSegmentsOpen] = useState(false);
 	const [penMode, setPenMode] = useState(false);
+	const [configForm, setConfigForm] = useState<{
+		mode: "create" | "rename";
+		name: string;
+	} | null>(null);
 	const [segmentPanelOpen, setSegmentPanelOpen] = useState(
 		() => typeof window === "undefined" || window.innerWidth >= 1024,
 	);
@@ -257,6 +262,32 @@ export function GoalMapEditor() {
 			void queryClient.invalidateQueries({
 				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
 			});
+		},
+	});
+
+	// Renaming from the canvas toolbar keeps the teacher in context instead of
+	// sending them through the full Manage Segments dialog.
+	const renameConfigMutation = useRpcMutation(GoalMapRpc.renameSegmentConfig(), {
+		operation: "rename segment configuration",
+		showSuccess: true,
+		successMessage: "Nama konfigurasi diperbarui",
+		onSuccess: () => {
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegmentConfigs({ goalMapId }).queryKey,
+			});
+			setConfigForm(null);
+		},
+	});
+	const createConfigMutation = useRpcMutation(GoalMapRpc.createSegmentConfig(), {
+		operation: "create segment configuration",
+		showSuccess: true,
+		successMessage: "Konfigurasi dibuat",
+		onSuccess: ({ id }) => {
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegmentConfigs({ goalMapId }).queryKey,
+			});
+			setActiveConfigId(id);
+			setConfigForm(null);
 		},
 	});
 
@@ -905,8 +936,13 @@ export function GoalMapEditor() {
 				(e) => !reviewHiddenIds.has(e.source) && !reviewHiddenIds.has(e.target),
 			);
 		}
+		if (segmentDraft) {
+			// Draft membership is the only selection that matters while adding a
+			// segment, so a connection click only toggles its link.
+			return stableEdges.map((edge) => ({ ...edge, selected: false, selectable: false }));
+		}
 		return stableEdges;
-	}, [stableEdges, reviewMode, reviewHiddenIds]);
+	}, [stableEdges, reviewMode, reviewHiddenIds, segmentDraft]);
 
 	// Follow the same behavior as the student editor: fit the viewport to the
 	// active segment whenever review mode starts or the segment changes.
@@ -997,17 +1033,28 @@ export function GoalMapEditor() {
 		setSegmentDraft((prev) => (prev ? { ...prev, color } : prev));
 	}, []);
 
-	const removeDraftConcept = useCallback((nodeId: string) => {
-		setSegmentDraft((prev) =>
-			prev
-				? {
-						...prev,
-						conceptIds: prev.conceptIds.filter((id) => id !== nodeId),
-						manualFrame: null,
+	const removeDraftConcept = useCallback(
+		(nodeId: string) => {
+			setSegmentDraft((prev) => {
+				if (!prev) return prev;
+				const conceptIds = prev.conceptIds.filter((id) => id !== nodeId);
+				const selected = new Set(conceptIds);
+				// A link only belongs to a segment while both of its concepts do.
+				// Drop explicit link choices that lost an endpoint so the saved
+				// segment never keeps a connection to a concept it excludes.
+				const linkOverrides = { ...prev.linkOverrides };
+				for (const [linkId, included] of Object.entries(linkOverrides)) {
+					if (!included) continue;
+					const endpoints = connectorEndpoints.get(linkId);
+					if (endpoints?.some((endpointId) => !selected.has(endpointId))) {
+						delete linkOverrides[linkId];
 					}
-				: prev,
-		);
-	}, []);
+				}
+				return { ...prev, conceptIds, linkOverrides, manualFrame: null };
+			});
+		},
+		[connectorEndpoints],
+	);
 
 	const toggleDraftConcept = useCallback(
 		(nodeId: string) => {
@@ -1059,6 +1106,14 @@ export function GoalMapEditor() {
 				return;
 			}
 			const included = draftLinkIds.has(nodeId);
+			if (!included) {
+				const selected = new Set(segmentDraft.conceptIds);
+				const missing = endpoints.filter((endpointId) => !selected.has(endpointId));
+				if (missing.length > 0) {
+					toast.error("Pilih kedua konsep link ini dulu");
+					return;
+				}
+			}
 			setSegmentDraft((prev) =>
 				prev
 					? {
@@ -1149,7 +1204,6 @@ export function GoalMapEditor() {
 				stableNodes.filter((node) => node.type === "text").map((node) => node.id),
 			);
 			const conceptIds = segment.nodeIds.filter((nodeId) => textIds.has(nodeId));
-			const autoLinks = computeAutoLinkIds(conceptIds, connectorEndpoints);
 			const overrides: Record<string, boolean> = {};
 			// Preserve exactly which connectors this segment already owns, even
 			// when one endpoint is no longer selected or the link is unconnected.
@@ -1158,10 +1212,10 @@ export function GoalMapEditor() {
 					overrides[nodeId] = true;
 				}
 			}
-			for (const connectorId of connectorEndpoints.keys()) {
-				if (segment.nodeIds.includes(connectorId)) continue;
-				if (autoLinks.has(connectorId)) overrides[connectorId] = false;
-			}
+			// Links whose concepts are both in the segment stay selected even
+			// when the stored record predates link membership. The teacher sees
+			// the same connections on screen and on the segment instead of an
+			// empty "Konsep & link" list for an existing frame.
 			setSegmentDraft({
 				id: segment.id,
 				name: segment.name,
@@ -1174,7 +1228,7 @@ export function GoalMapEditor() {
 			setSegmentConflict(null);
 			setSegmentPanelOpen(true);
 		},
-		[stableNodes, connectorEndpoints],
+		[stableNodes],
 	);
 
 	const deleteSegmentFromPanel = useCallback(
@@ -1343,6 +1397,37 @@ export function GoalMapEditor() {
 		setSegmentConflict(null);
 		setSegmentPanelOpen(false);
 	}, [segmentDraft, pendingSegments.length]);
+
+	const startConfigCreate = useCallback(() => {
+		setConfigForm({
+			mode: "create",
+			name: `Segmentasi ${configs.length + 1}`,
+		});
+	}, [configs.length]);
+
+	const startConfigRename = useCallback(() => {
+		if (!activeConfig) return;
+		setConfigForm({ mode: "rename", name: activeConfig.name });
+	}, [activeConfig]);
+
+	const submitConfigForm = useCallback(() => {
+		if (!configForm) return;
+		const name = configForm.name.trim();
+		if (!name) {
+			toast.error("Nama konfigurasi wajib diisi");
+			return;
+		}
+		if (configForm.mode === "create") {
+			createConfigMutation.mutate({ goalMapId, name });
+			return;
+		}
+		if (!activeConfig) return;
+		if (name === activeConfig.name) {
+			setConfigForm(null);
+			return;
+		}
+		renameConfigMutation.mutate({ goalMapId, id: activeConfig.id, name });
+	}, [activeConfig, configForm, createConfigMutation, goalMapId, renameConfigMutation]);
 
 	const segmentConflictView: SegmentConflictView | null = segmentConflict
 		? {
@@ -1661,6 +1746,19 @@ export function GoalMapEditor() {
 		setContextMenu(null);
 	}, [setContextMenu]);
 
+	// While drafting, a connection line is part of the same choice as its
+	// connector label: clicking either one includes or excludes that link.
+	const handleEdgeClick: EdgeMouseHandler = useCallback(
+		(_event, edge) => {
+			if (!segmentDraft) return;
+			const connectorId = [edge.source, edge.target].find((id) =>
+				stableNodes.some((node) => node.id === id && node.type === "connector"),
+			);
+			if (connectorId) toggleDraftLink(connectorId);
+		},
+		[segmentDraft, stableNodes, toggleDraftLink],
+	);
+
 	const handleEditNodeConfirm = useCallback(
 		(data: { label: string; color?: string }) => {
 			if (!editNode) return;
@@ -1905,6 +2003,7 @@ export function GoalMapEditor() {
 					onConnectEnd={onConnectEnd}
 					isValidConnection={isValidConnectionHandler}
 					onNodeClick={handleNodeClick}
+					onEdgeClick={handleEdgeClick}
 					onPaneClick={handlePaneClick}
 					onUpdateNodeData={handleUpdateNodeData}
 					onSelectionChange={handleSelectionChange}
@@ -1930,18 +2029,88 @@ export function GoalMapEditor() {
 						<span className="text-muted-foreground text-xs font-medium">
 							Konfigurasi
 						</span>
-						<Select value={activeConfig?.id ?? ""} onValueChange={setActiveConfigId}>
-							<SelectTrigger className="h-7 w-52 text-xs">
-								<SelectValue placeholder="Pilih konfigurasi" />
-							</SelectTrigger>
-							<SelectContent>
-								{configs.map((config) => (
-									<SelectItem key={config.id} value={config.id}>
-										{config.name}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						{configForm ? (
+							<div className="flex items-center gap-1">
+								<Input
+									ref={(element) => {
+										element?.focus();
+									}}
+									aria-label="Nama konfigurasi"
+									value={configForm.name}
+									onChange={(event) =>
+										setConfigForm({ ...configForm, name: event.target.value })
+									}
+									onKeyDown={(event) => {
+										if (event.key === "Enter") submitConfigForm();
+										if (event.key === "Escape") setConfigForm(null);
+									}}
+									className="h-7 w-44 text-xs sm:w-52"
+								/>
+								<Button
+									size="icon"
+									variant="ghost"
+									className="size-7"
+									aria-label="Simpan nama konfigurasi"
+									title="Simpan nama konfigurasi"
+									disabled={
+										createConfigMutation.isPending ||
+										renameConfigMutation.isPending
+									}
+									onClick={submitConfigForm}
+								>
+									<Check className="size-3.5" />
+								</Button>
+								<Button
+									size="icon"
+									variant="ghost"
+									className="size-7"
+									aria-label="Batal ganti nama konfigurasi"
+									title="Batal"
+									onClick={() => setConfigForm(null)}
+								>
+									<X className="size-3.5" />
+								</Button>
+							</div>
+						) : (
+							<>
+								<Select
+									value={activeConfig?.id ?? ""}
+									onValueChange={setActiveConfigId}
+								>
+									<SelectTrigger className="h-7 w-52 text-xs">
+										<SelectValue placeholder="Pilih konfigurasi" />
+									</SelectTrigger>
+									<SelectContent>
+										{configs.map((config) => (
+											<SelectItem key={config.id} value={config.id}>
+												{config.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+								<Button
+									size="icon"
+									variant="ghost"
+									className="size-7"
+									aria-label="Konfigurasi baru"
+									title="Konfigurasi baru"
+									onClick={startConfigCreate}
+								>
+									<Plus className="size-3.5" />
+								</Button>
+								<Button
+									size="icon"
+									variant="ghost"
+									className="size-7"
+									aria-label="Ganti nama konfigurasi"
+									title="Ganti nama konfigurasi"
+									disabled={!activeConfig}
+									onClick={startConfigRename}
+								>
+									<Pencil className="size-3.5" />
+								</Button>
+							</>
+						)}
 					</div>
 				)}
 
