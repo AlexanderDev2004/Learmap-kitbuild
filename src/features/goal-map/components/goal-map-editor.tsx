@@ -178,7 +178,9 @@ export function GoalMapEditor() {
 	});
 	const { data: currentUser } = useRpcQuery(ProfileRpc.getMe());
 	const reviewOwnerId = currentUser?.id ?? null;
-	const reviewReady = !isNewMap && activeSegments.length > 0 && reviewOwnerId !== null;
+	// Review is available on every saved map, even before any segment exists:
+	// the preview then simply shows the full map without a segment filter.
+	const reviewReady = !isNewMap && reviewOwnerId !== null;
 
 	const [segmentsOpen, setSegmentsOpen] = useState(false);
 	const [penMode, setPenMode] = useState(false);

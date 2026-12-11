@@ -89,7 +89,7 @@ export function SegmentFilterBar({
 				Semua
 			</button>
 			{onExit && (
-				<>
+				<span className="inline-flex items-center gap-1.5">
 					<span className="mx-1 h-4 w-px bg-border" />
 					<button
 						type="button"
@@ -99,7 +99,7 @@ export function SegmentFilterBar({
 					>
 						Exit Review
 					</button>
-				</>
+				</span>
 			)}
 		</div>
 	);
