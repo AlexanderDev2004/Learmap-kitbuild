@@ -28,11 +28,17 @@ import {
 
 interface MaterialDialogProps {
 	goalMapId: string;
+	isNewMap: boolean;
 	materialText: string;
 	materialImages: UploadedImage[];
 }
 
-function MaterialDialogImpl({ goalMapId, materialText, materialImages }: MaterialDialogProps) {
+function MaterialDialogImpl({
+	goalMapId,
+	isNewMap,
+	materialText,
+	materialImages,
+}: MaterialDialogProps) {
 	const [open, setOpen] = useAtom(materialDialogOpenAtom);
 	const [, setMaterialTextAtom] = useAtom(materialTextAtom);
 	const [, setMaterialImagesAtom] = useAtom(imagesAtom);
@@ -104,6 +110,16 @@ function MaterialDialogImpl({ goalMapId, materialText, materialImages }: Materia
 	};
 
 	const handleSave = () => {
+		// A map on the "new" route has no database row yet, so updateMaterial
+		// would answer 404. Keep the material in the editor state instead; the
+		// first saveGoalMap call persists it together with the map.
+		if (isNewMap) {
+			setMaterialTextAtom(content.trim());
+			setMaterialImagesAtom(images);
+			toast.success("Material saved. It will be stored when you save the goal map.");
+			return;
+		}
+
 		saveMutation.mutate({
 			goalMapId,
 			materialText: content.trim() || undefined,

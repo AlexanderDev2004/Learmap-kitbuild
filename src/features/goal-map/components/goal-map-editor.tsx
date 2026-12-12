@@ -1989,6 +1989,7 @@ export function GoalMapEditor() {
 						<MaterialDialog
 							key={`${materialText.slice(0, 50)}-${materialImages.length}`}
 							goalMapId={goalMapId}
+							isNewMap={isNewMap}
 							materialText={materialText}
 							materialImages={materialImages}
 						/>
