@@ -181,7 +181,11 @@ export function LearnerMapEditor() {
 
 	const hiddenConceptIds = isSubmitted
 		? new Set<string>()
-		: hiddenSegmentNodeIds(segments, selectedSegmentIds);
+		: hiddenSegmentNodeIds(
+				segments,
+				selectedSegmentIds,
+				nodes.filter((node) => node.type !== "group").map((node) => node.id),
+			);
 	const visibleNodes =
 		hiddenConceptIds.size === 0 ? nodes : nodes.filter((n) => !hiddenConceptIds.has(n.id));
 	const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));

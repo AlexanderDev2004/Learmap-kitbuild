@@ -217,8 +217,14 @@ export function GoalMapEditor() {
 	});
 	const reviewHiddenIds = useMemo(
 		() =>
-			reviewMode ? hiddenSegmentNodeIds(activeSegments, reviewSegmentIds) : new Set<string>(),
-		[reviewMode, activeSegments, reviewSegmentIds],
+			reviewMode
+				? hiddenSegmentNodeIds(
+						activeSegments,
+						reviewSegmentIds,
+						nodes.filter((node) => node.type !== "group").map((node) => node.id),
+					)
+				: new Set<string>(),
+		[reviewMode, activeSegments, reviewSegmentIds, nodes],
 	);
 
 	// ── Simple UI state (local) ──────────────────────────────
