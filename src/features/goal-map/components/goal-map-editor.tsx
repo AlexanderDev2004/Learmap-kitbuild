@@ -32,6 +32,7 @@ import { EditorToolbar } from "@/features/goal-map/components/editor-toolbar";
 import { PenFrameOverlay } from "@/features/goal-map/components/pen-frame-overlay";
 import { SaveDialog, WarningsPanel } from "@/features/goal-map/components/save-dialog";
 import { SegmentManagerDialog } from "@/features/goal-map/components/segment-manager-dialog";
+import { SegmentPolygonEditor } from "@/features/goal-map/components/segment-polygon-editor";
 import {
 	SegmentQuickPanel,
 	type PendingSegmentView,
@@ -52,6 +53,7 @@ import {
 } from "@/features/goal-map/lib/atoms";
 import { assignHeaderOffsets } from "@/features/goal-map/lib/frame-header";
 import {
+	framePointToFlow,
 	isPointInPolygon,
 	toFramePolygon,
 	type FramePoint,
@@ -126,6 +128,23 @@ type SegmentConflictState = {
 	segmentName: string;
 	pendingIndex?: number;
 };
+
+function sameFramePolygon(
+	a: readonly FramePoint[] | null | undefined,
+	b: readonly FramePoint[] | null | undefined,
+): boolean {
+	if (!a || !b || a.length !== b.length) return false;
+	return a.every((point, index) => point.x === b[index].x && point.y === b[index].y);
+}
+
+function cssPixels(value: unknown): number {
+	if (typeof value === "number" && Number.isFinite(value)) return value;
+	if (typeof value === "string") {
+		const parsed = Number.parseFloat(value);
+		if (Number.isFinite(parsed)) return parsed;
+	}
+	return 0;
+}
 
 export function GoalMapEditor() {
 	const { getViewport, getNodes, zoomIn, zoomOut, zoomTo, fitView, setCenter } = useReactFlow();
@@ -441,6 +460,96 @@ export function GoalMapEditor() {
 			});
 		},
 		[segments, goalMapId, saveFrameMutation],
+	);
+
+	// Pen-drawn outlines carry draggable vertices. Edits update a live override
+	// while dragging, then refit the frame box and persist on commit.
+	const changeFramePolygon = useCallback((segmentId: string, points: FramePoint[]) => {
+		setPolygonOverrides((prev) => ({ ...prev, [segmentId]: points }));
+	}, []);
+
+	const revertFramePolygon = useCallback((segmentId: string) => {
+		setPolygonOverrides((prev) => {
+			if (!(segmentId in prev)) return prev;
+			const next = { ...prev };
+			delete next[segmentId];
+			return next;
+		});
+	}, []);
+
+	const commitFramePolygon = useCallback(
+		(segmentId: string, points: readonly FramePoint[], bounds: FrameBounds) => {
+			const next = toFramePolygon(
+				points.map((point) => framePointToFlow(point, bounds)),
+				PEN_FRAME_PADDING,
+			);
+			if (!next) {
+				toast.error("Bentuk segmen butuh minimal 3 titik yang tidak segaris");
+				revertFramePolygon(segmentId);
+				return;
+			}
+			const segment = segments?.find((candidate) => candidate.id === segmentId);
+			if (!segment) {
+				revertFramePolygon(segmentId);
+				return;
+			}
+			const nextBounds: FrameBounds = {
+				x: next.x,
+				y: next.y,
+				w: next.width,
+				h: next.height,
+			};
+			setPolygonOverrides((prev) => ({ ...prev, [segmentId]: next.points }));
+			setFrameBounds((prev) => ({ ...prev, [segmentId]: nextBounds }));
+			saveFrameMutation.mutate({
+				goalMapId,
+				id: segment.id,
+				name: segment.name,
+				configId: segment.configId,
+				orderIndex: segment.orderIndex,
+				color: segment.color ?? undefined,
+				nodeIds: segment.nodeIds,
+				frameBounds: nextBounds,
+				framePolygon: next.points,
+			});
+		},
+		[goalMapId, revertFramePolygon, saveFrameMutation, segments],
+	);
+
+	const changeDraftPolygon = useCallback((points: FramePoint[]) => {
+		setSegmentDraft((prev) => (prev ? { ...prev, polygon: points } : prev));
+	}, []);
+
+	const commitDraftPolygon = useCallback(
+		(points: readonly FramePoint[], bounds: FrameBounds) => {
+			const next = toFramePolygon(
+				points.map((point) => framePointToFlow(point, bounds)),
+				PEN_FRAME_PADDING,
+			);
+			if (!next) {
+				toast.error("Bentuk segmen butuh minimal 3 titik yang tidak segaris");
+				setSegmentDraft((prev) => {
+					if (!prev) return prev;
+					const stored =
+						prev.id != null
+							? (segments?.find((segment) => segment.id === prev.id)?.framePolygon ??
+								null)
+							: null;
+					return { ...prev, polygon: stored };
+				});
+				return;
+			}
+			const nextBounds: FrameBounds = {
+				x: next.x,
+				y: next.y,
+				w: next.width,
+				h: next.height,
+			};
+			setSegmentDraft((prev) =>
+				prev ? { ...prev, manualFrame: nextBounds, polygon: next.points } : prev,
+			);
+		},
+		[segments],
 	);
 
 	// ── Graph change handlers ─────────────────────────────────
@@ -763,18 +872,49 @@ export function GoalMapEditor() {
 	// (persisted when the teacher drags/resizes the frame); when none are
 	// stored the box auto-fits to its member nodes. Frames are synthetic —
 	// they are never written into the saved map JSON.
-	const [frameBounds, setFrameBounds] = useState<
-		Record<string, { x: number; y: number; w: number; h: number }>
-	>({});
+	const [frameBounds, setFrameBounds] = useState<Record<string, FrameBounds>>({});
+	// Live outlines while a vertex is being dragged; cleared once the server
+	// returns the same polygon so saved data becomes the source of truth again.
+	const [polygonOverrides, setPolygonOverrides] = useState<Record<string, FramePoint[]>>({});
+	const polygonOverridesRef = useRef(polygonOverrides);
+	polygonOverridesRef.current = polygonOverrides;
+
 	useEffect(() => {
 		if (!segments) return;
-		// Sync from server: stored bounds win; keep in-flight local edits only
-		// for segments whose stored bounds are still null.
+		setPolygonOverrides((prev) => {
+			let changed = false;
+			const next: Record<string, FramePoint[]> = {};
+			for (const [segmentId, points] of Object.entries(prev)) {
+				const segment = segments.find((candidate) => candidate.id === segmentId);
+				if (!segment || sameFramePolygon(segment.framePolygon, points)) {
+					changed = true;
+					continue;
+				}
+				next[segmentId] = points;
+			}
+			return changed ? next : prev;
+		});
+	}, [segments]);
+
+	useEffect(() => {
+		if (!segments) return;
+		// Sync from server: stored bounds win, except while an edited polygon is
+		// still waiting to be saved (keep the refitted local box) or when stored
+		// bounds are still null.
 		setFrameBounds((prev) => {
+			const overrides = polygonOverridesRef.current;
 			const next: typeof prev = {};
 			for (const segment of segments) {
-				if (segment.frameBounds) next[segment.id] = segment.frameBounds;
-				else if (prev[segment.id]) next[segment.id] = prev[segment.id];
+				const override = overrides[segment.id];
+				const pendingPolygon =
+					override && !sameFramePolygon(segment.framePolygon, override);
+				if (pendingPolygon && prev[segment.id]) {
+					next[segment.id] = prev[segment.id];
+				} else if (segment.frameBounds) {
+					next[segment.id] = segment.frameBounds;
+				} else if (prev[segment.id]) {
+					next[segment.id] = prev[segment.id];
+				}
 			}
 			return next;
 		});
@@ -848,7 +988,7 @@ export function GoalMapEditor() {
 						segment.color ??
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
 					headerOffset: headerOffsets[placedIndex],
-					polygon: segment.framePolygon ?? undefined,
+					polygon: polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined,
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
 						if (
@@ -867,7 +1007,59 @@ export function GoalMapEditor() {
 			} as Node;
 			return frameNode;
 		});
-	}, [activeSegments, frameBounds, stableNodes, getNodes, selectedIdSet]);
+	}, [activeSegments, frameBounds, polygonOverrides, stableNodes, getNodes, selectedIdSet]);
+
+	// Selected Pen-drawn frames expose free-form vertex handles. When a segment
+	// draft is active its own outline takes over (the saved frame is hidden).
+	const selectedPolygonFrames = useMemo(() => {
+		if (reviewMode || penMode || segmentDraft) return [];
+		return [...selectedIdSet].flatMap((id) => {
+			if (!id.startsWith("segment-frame-")) return [];
+			const segmentId = id.slice("segment-frame-".length);
+			const segment = activeSegments.find((candidate) => candidate.id === segmentId);
+			if (!segment) return [];
+			const points = polygonOverrides[segmentId] ?? segment.framePolygon;
+			if (!points || points.length < 3) return [];
+			const node = segmentFrameNodes.find((candidate) => candidate.id === id);
+			if (!node) return [];
+			const bounds: FrameBounds = {
+				x: node.position.x,
+				y: node.position.y,
+				w: cssPixels(node.style?.width),
+				h: cssPixels(node.style?.height),
+			};
+			if (bounds.w <= 0 || bounds.h <= 0) return [];
+			return [
+				{
+					segmentId,
+					points,
+					bounds,
+					color: segment.color ?? SEGMENT_COLOR_PALETTE[0],
+					label: segment.name,
+				},
+			];
+		});
+	}, [
+		activeSegments,
+		penMode,
+		polygonOverrides,
+		reviewMode,
+		segmentDraft,
+		segmentFrameNodes,
+		selectedIdSet,
+	]);
+
+	const draftPolygonFrame = useMemo(() => {
+		if (reviewMode || penMode || !segmentDraft || !draftFrameBounds) return null;
+		const points = segmentDraft.polygon;
+		if (!points || points.length < 3) return null;
+		return {
+			points,
+			bounds: draftFrameBounds,
+			color: segmentDraft.color,
+			label: segmentDraft.name,
+		};
+	}, [draftFrameBounds, penMode, reviewMode, segmentDraft]);
 
 	// ── Blueprint-style groups ──────────────────────────────────
 	// Selection lives in local state (selectedIdSet) and is injected into the
@@ -2094,6 +2286,33 @@ export function GoalMapEditor() {
 							onCancel={() => setPenMode(false)}
 						/>
 					</EditorOverlayHotkeys>
+				)}
+
+				{!reviewMode &&
+					selectedPolygonFrames.map((frame) => (
+						<SegmentPolygonEditor
+							key={`polygon-${frame.segmentId}`}
+							points={frame.points}
+							bounds={frame.bounds}
+							color={frame.color}
+							label={frame.label}
+							onChange={(next) => changeFramePolygon(frame.segmentId, next)}
+							onCommit={(next) =>
+								commitFramePolygon(frame.segmentId, next, frame.bounds)
+							}
+						/>
+					))}
+
+				{draftPolygonFrame && (
+					<SegmentPolygonEditor
+						key={`draft-polygon-${segmentDraft?.id ?? "new"}`}
+						points={draftPolygonFrame.points}
+						bounds={draftPolygonFrame.bounds}
+						color={draftPolygonFrame.color}
+						label={draftPolygonFrame.label}
+						onChange={changeDraftPolygon}
+						onCommit={(next) => commitDraftPolygon(next, draftPolygonFrame.bounds)}
+					/>
 				)}
 
 				{!reviewMode && configs.length > 0 && (

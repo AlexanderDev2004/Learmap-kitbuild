@@ -10,6 +10,9 @@
 
 export type FramePoint = { x: number; y: number };
 
+/** Frame box in flow coordinates, matching `FrameBounds`. */
+export type FrameBox = { x: number; y: number; w: number; h: number };
+
 export type FramePolygon = {
 	/** Top-left corner of the frame box, in flow coordinates. */
 	x: number;
@@ -66,6 +69,28 @@ export function isPointInPolygon(point: FramePoint, polygon: readonly FramePoint
 
 function roundPercent(value: number): number {
 	return Math.round(value * 100) / 100;
+}
+
+/** Convert a percentage vertex to flow coordinates for the frame box. */
+export function framePointToFlow(point: FramePoint, box: FrameBox): FramePoint {
+	return {
+		x: box.x + (point.x / 100) * box.w,
+		y: box.y + (point.y / 100) * box.h,
+	};
+}
+
+/**
+ * Convert a flow point to percentages of the frame box. Points outside the
+ * box are allowed — a vertex can be dragged anywhere and the box is refitted
+ * when the edit is committed.
+ */
+export function flowPointToFrame(point: FramePoint, box: FrameBox): FramePoint {
+	const ratio = (value: number, start: number, span: number) =>
+		span === 0 ? 0 : ((value - start) / span) * 100;
+	return {
+		x: roundPercent(ratio(point.x, box.x, box.w)),
+		y: roundPercent(ratio(point.y, box.y, box.h)),
+	};
 }
 
 /** Shoelace area; a flat outline (all points on one line) has zero area. */

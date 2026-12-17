@@ -419,6 +419,121 @@ test.describe("Teacher - Segment canvas interactions", () => {
 			const outline = createdFrame.locator("svg polygon");
 			await expect(outline).toHaveCount(1);
 			expect((await outline.getAttribute("points"))?.trim().split(/\s+/)).toHaveLength(4);
+			const pointsBefore = (await outline.getAttribute("points"))?.trim() ?? "";
+
+			// Pilih segmen dari panel agar frame tersorot dan handle titik muncul.
+			await panel.getByTitle("Tampilkan Segmen 1 di canvas").click();
+			const handles = page.locator("[data-segment-polygon-handle]");
+			await expect(handles).toHaveCount(4);
+			await page.waitForTimeout(500);
+
+			await panel.evaluate((element) => {
+				(element as HTMLElement).style.pointerEvents = "none";
+			});
+			let pointsAfter = "";
+			try {
+				const frameBefore = await createdFrame.boundingBox();
+				expect(frameBefore).not.toBeNull();
+				if (!frameBefore) throw new Error("Frame Pen tidak punya bounding box");
+				const viewport = page.viewportSize();
+				const centerX = frameBefore.x + frameBefore.width / 2;
+				const centerY = frameBefore.y + frameBefore.height / 2;
+
+				let chosenHandle: {
+					x: number;
+					y: number;
+					targetX: number;
+					targetY: number;
+				} | null = null;
+				for (let index = 0; index < 4; index += 1) {
+					const box = await handles.nth(index).boundingBox();
+					if (!box) continue;
+					const x = box.x + box.width / 2;
+					const y = box.y + box.height / 2;
+					const reachable = await page.evaluate(
+						({ x, y }) =>
+							Boolean(
+								document
+									.elementFromPoint(x, y)
+									?.closest("[data-segment-polygon-handle]"),
+							),
+						{ x, y },
+					);
+					if (!reachable) continue;
+					const dx = x - centerX;
+					const dy = y - centerY;
+					const length = Math.hypot(dx, dy);
+					if (length === 0) continue;
+					const targetX = x + (dx / length) * 48;
+					const targetY = y + (dy / length) * 48;
+					if (
+						!viewport ||
+						targetX < 8 ||
+						targetX > viewport.width - 8 ||
+						targetY < 8 ||
+						targetY > viewport.height - 8
+					) {
+						continue;
+					}
+					chosenHandle = { x, y, targetX, targetY };
+					break;
+				}
+				expect(chosenHandle).not.toBeNull();
+				if (!chosenHandle) throw new Error("Tidak ada handle titik yang bisa diakses");
+
+				const savePolygonResponse = page.waitForResponse(
+					(response) =>
+						response.request().method() === "POST" &&
+						(response.request().postData() ?? "").includes("framePolygon"),
+					{ timeout: 10_000 },
+				);
+				await page.mouse.move(chosenHandle.x, chosenHandle.y);
+				await page.mouse.down();
+				await page.mouse.move(chosenHandle.targetX, chosenHandle.targetY, {
+					steps: 8,
+				});
+				await page.mouse.up();
+				await savePolygonResponse;
+
+				// Titik yang ditarik keluar kotak lama membuat kotak frame ikut membesar.
+				await expect
+					.poll(async () => {
+						const box = await createdFrame.boundingBox();
+						if (!box) return 0;
+						return box.width + box.height - (frameBefore.width + frameBefore.height);
+					})
+					.toBeGreaterThan(10);
+
+				pointsAfter = (await outline.getAttribute("points"))?.trim() ?? "";
+				expect(pointsAfter).not.toBe(pointsBefore);
+			} finally {
+				await panel.evaluate((element) => {
+					(element as HTMLElement).style.pointerEvents = "";
+				});
+			}
+
+			// Muat ulang: titik yang digeser harus kembali dari data segmen.
+			await page.reload();
+			await page
+				.locator(".react-flow__node")
+				.first()
+				.waitFor({ state: "visible", timeout: 20_000 });
+			await page.waitForTimeout(1200);
+			const reloadedPanel = page.getByRole("complementary", { name: "Panel Tambah Segmen" });
+			await openPanel(page, reloadedPanel);
+			const configSelect = page.getByRole("combobox").first();
+			await configSelect.click();
+			await page.getByRole("option", { name: configName, exact: true }).click();
+			await expect(configSelect).toContainText(configName);
+			await reloadedPanel.getByTitle("Tampilkan Segmen 1 di canvas").click();
+			const reloadedFrame = page
+				.locator('.react-flow__node[data-id^="segment-frame-"]')
+				.first();
+			await expect(reloadedFrame).toBeVisible();
+			await expect(reloadedFrame.locator("svg polygon")).toHaveAttribute(
+				"points",
+				pointsAfter,
+			);
 
 			await waitForToastsToClear(page);
 			await panel.getByRole("button", { name: "Buka pengelolaan segmen lanjutan" }).click();

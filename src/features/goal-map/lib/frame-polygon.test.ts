@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+	flowPointToFrame,
+	framePointToFlow,
 	isPointInPolygon,
 	toFramePolygon,
 	type FramePoint,
@@ -52,6 +54,23 @@ describe("isPointInPolygon", () => {
 
 	it("needs at least three points", () => {
 		expect(isPointInPolygon({ x: 0, y: 0 }, [{ x: 0, y: 0 }])).toBe(false);
+	});
+});
+
+describe("frame point conversions", () => {
+	const box = { x: 100, y: 50, w: 200, h: 100 };
+
+	it("converts percentages to flow coordinates", () => {
+		expect(framePointToFlow({ x: 25, y: 60 }, box)).toEqual({ x: 150, y: 110 });
+	});
+
+	it("round-trips a point inside the box", () => {
+		expect(flowPointToFrame({ x: 150, y: 110 }, box)).toEqual({ x: 25, y: 60 });
+	});
+
+	it("allows vertices outside the box", () => {
+		expect(flowPointToFrame({ x: 50, y: 0 }, box)).toEqual({ x: -25, y: -50 });
+		expect(flowPointToFrame({ x: 400, y: 250 }, box)).toEqual({ x: 150, y: 200 });
 	});
 });
 
