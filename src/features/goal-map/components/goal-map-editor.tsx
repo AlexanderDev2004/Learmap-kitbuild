@@ -1386,6 +1386,9 @@ export function GoalMapEditor() {
 			}
 			const owner = segmentOwnerByNodeId.get(nodeId);
 			if (owner) {
+				// A new child draft has no id yet, but its parent's ancestors
+				// already reach the concept through the child.
+				const anchorId = segmentDraft.id ?? segmentDraft.parentId;
 				if (segmentDraft.id) {
 					const draftId = segmentDraft.id;
 					// Owned by a descendant: the concept already reaches this
@@ -1395,18 +1398,15 @@ export function GoalMapEditor() {
 						toast.info(`Sudah termasuk lewat segmen "${owner.name}"`);
 						return;
 					}
-					// Owned by an ancestor: claiming it keeps the ancestor's
-					// membership intact, because the ancestor still reaches it
-					// through this segment — no confirmation needed.
-					if (!descendantSegmentIds(activeSegments, owner.id).has(draftId)) {
-						setSegmentConflict({
-							nodeId,
-							segmentId: owner.id,
-							segmentName: owner.name,
-						});
-						return;
-					}
-				} else {
+				}
+				// Owned by an ancestor: claiming it keeps the ancestor's
+				// membership intact, because the ancestor still reaches it
+				// through this segment — no confirmation needed.
+				const ownerIsAncestor = anchorId
+					? owner.id === anchorId ||
+						descendantSegmentIds(activeSegments, owner.id).has(anchorId)
+					: false;
+				if (!ownerIsAncestor) {
 					setSegmentConflict({
 						nodeId,
 						segmentId: owner.id,
@@ -1993,6 +1993,9 @@ export function GoalMapEditor() {
 			}
 
 			const draftId = segmentDraft.id;
+			// A new child draft claims from its parent/ancestors like an existing
+			// child does; without a parent there is no ancestor to inherit from.
+			const anchorId = draftId ?? segmentDraft.parentId;
 			const existing = new Set(segmentDraft.conceptIds);
 			const inherited = new Set(draftInherited.map((item) => item.nodeId));
 			const descendants = draftId
@@ -2004,8 +2007,9 @@ export function GoalMapEditor() {
 				if (existing.has(nodeId) || inherited.has(nodeId)) continue;
 				const owner = segmentOwnerByNodeId.get(nodeId);
 				if (owner) {
-					const ownerIsAncestor = draftId
-						? descendantSegmentIds(activeSegments, owner.id).has(draftId)
+					const ownerIsAncestor = anchorId
+						? owner.id === anchorId ||
+							descendantSegmentIds(activeSegments, owner.id).has(anchorId)
 						: false;
 					const ownerIsDescendant = draftId ? descendants.has(owner.id) : false;
 					if (ownerIsDescendant || !ownerIsAncestor) {
