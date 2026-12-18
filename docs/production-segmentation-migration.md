@@ -116,3 +116,31 @@ the polygon persists.
 There is no contract phase. The column is nullable and safe to leave in place
 on rollback; the old Worker ignores it. Remove it only after the new Worker has
 been rolled back and the backup is no longer needed.
+
+## Follow-up 0015/0016: nested segments and segment lock
+
+Nested child segments add `map_segments.parent_id` (migration 0015) and the
+editor lock adds `map_segments.locked` (`integer DEFAULT false NOT NULL`,
+migration 0016). Production still predates Drizzle's migration history, so do
+NOT run `drizzle-kit migrate` or `drizzle-kit push` there. Use the targeted
+script with `.env.prod`:
+
+```bash
+# 1. Read-only: check the columns and current segment counts.
+vpx tsx --env-file=.env.prod scripts/prod/segment-tree-lock-migration.ts audit
+
+# 2. Full logical backup before changing the schema.
+vpx tsx --env-file=.env.prod scripts/prod/segmentation-migration.ts backup
+
+# 3. Add the missing columns. Dry run without --apply.
+vpx tsx --env-file=.env.prod scripts/prod/segment-tree-lock-migration.ts expand --apply
+
+# 4. Assert both columns exist and the existing rows are intact.
+vpx tsx --env-file=.env.prod scripts/prod/segment-tree-lock-migration.ts verify
+```
+
+Then build and deploy the Worker. Both columns are additive and backward
+compatible: the old Worker ignores them, and the new Worker requires them for
+segment saves. Run the migration before deploying the Worker that reads
+`parent_id` and `locked`; otherwise saving segments fails with a server error.
+There is no contract phase.
