@@ -5,11 +5,13 @@ import {
 	Bold,
 	Link2,
 	Loader2,
+	Lock,
 	PanelRightClose,
 	Pencil,
 	Plus,
 	Settings2,
 	Trash2,
+	Unlock,
 	X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -85,6 +87,8 @@ type SegmentQuickPanelProps = {
 	onSave: () => void;
 	onRemovePending: (index: number) => void;
 	onEditSegment: (segment: MapSegmentOutput) => void;
+	/** Toggle whether the segment's frame position/size is locked. */
+	onToggleLock: (segment: MapSegmentOutput) => void;
 	onDeleteSegment: (segment: MapSegmentOutput) => void;
 	onReorderSegment: (segment: MapSegmentOutput, direction: "up" | "down") => void;
 	onFocusSegment: (segment: MapSegmentOutput) => void;
@@ -144,6 +148,7 @@ export function SegmentQuickPanel({
 	onSave,
 	onRemovePending,
 	onEditSegment,
+	onToggleLock,
 	onDeleteSegment,
 	onReorderSegment,
 	onFocusSegment,
@@ -631,6 +636,7 @@ export function SegmentQuickPanel({
 												</span>
 												<span className="text-muted-foreground block text-[9px]">
 													{segment.nodeIds.length} node
+													{segment.locked ? " · terkunci" : ""}
 												</span>
 											</span>
 										</button>
@@ -682,6 +688,35 @@ export function SegmentQuickPanel({
 												disabled={saving}
 											>
 												<Pencil className="size-3" />
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon"
+												className={cn(
+													"size-6",
+													segment.locked
+														? "text-amber-600 hover:text-amber-700"
+														: "text-muted-foreground",
+												)}
+												aria-label={
+													segment.locked
+														? `Buka kunci ${segment.name}`
+														: `Kunci ${segment.name}`
+												}
+												aria-pressed={segment.locked}
+												title={
+													segment.locked
+														? "Buka kunci — frame bisa dipindah"
+														: "Kunci — frame tidak bisa dipindah"
+												}
+												onClick={() => onToggleLock(segment)}
+												disabled={saving}
+											>
+												{segment.locked ? (
+													<Lock className="size-3" />
+												) : (
+													<Unlock className="size-3" />
+												)}
 											</Button>
 											<Button
 												variant="ghost"

@@ -38,6 +38,7 @@ function makeSegment(overrides: Partial<MapSegmentOutput> = {}): MapSegmentOutpu
 		nodeIds: ["konsep-1"],
 		frameBounds: null,
 		framePolygon: null,
+		locked: false,
 		...overrides,
 	};
 }
@@ -65,6 +66,7 @@ function renderPanel(overrides: Partial<PanelProps> = {}) {
 		onSave: vi.fn<() => void>(),
 		onRemovePending: vi.fn<(index: number) => void>(),
 		onEditSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
+		onToggleLock: vi.fn<(segment: MapSegmentOutput) => void>(),
 		onAddChildSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
 		onDeleteSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
 		onReorderSegment: vi.fn<(segment: MapSegmentOutput, direction: "up" | "down") => void>(),
@@ -232,6 +234,21 @@ describe("SegmentQuickPanel", () => {
 
 		await user.click(screen.getByRole("button", { name: "Hapus Eksekusi Proses" }));
 		expect(props.onDeleteSegment).toHaveBeenCalledWith(segments[1]);
+	});
+
+	it("toggle kunci segmen lewat tombol lock di daftar tersimpan", async () => {
+		const user = userEvent.setup();
+		const unlocked = makeSegment({ id: "seg-a", name: "Dasar OS" });
+		const locked = makeSegment({ id: "seg-b", name: "Konsumen", locked: true });
+		const props = renderPanel({ segments: [unlocked, locked] });
+
+		await user.click(screen.getByRole("button", { name: "Kunci Dasar OS" }));
+		expect(props.onToggleLock).toHaveBeenCalledWith(unlocked);
+
+		const unlockButton = screen.getByRole("button", { name: "Buka kunci Konsumen" });
+		expect(unlockButton.getAttribute("aria-pressed")).toBe("true");
+		await user.click(unlockButton);
+		expect(props.onToggleLock).toHaveBeenCalledWith(locked);
 	});
 
 	it("menampilkan segmen anak bertingkat dan tombol tambah sub-segmen", async () => {

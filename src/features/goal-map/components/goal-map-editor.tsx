@@ -525,7 +525,7 @@ export function GoalMapEditor() {
 	const persistFrameBounds = useCallback(
 		(segmentId: string, bounds: { x: number; y: number; w: number; h: number }) => {
 			const segment = segments?.find((s) => s.id === segmentId);
-			if (!segment) return;
+			if (!segment || segment.locked) return;
 			saveFrameMutation.mutate({
 				goalMapId,
 				id: segment.id,
@@ -536,6 +536,26 @@ export function GoalMapEditor() {
 				nodeIds: directNodeIdsOf(segments ?? [], segment.id),
 				frameBounds: bounds,
 			});
+		},
+		[segments, goalMapId, saveFrameMutation],
+	);
+
+	// Locking a segment stops its frame from being dragged or resized in the
+	// editor, so accidental pointer drags cannot move a carefully placed box.
+	const toggleSegmentLock = useCallback(
+		(segment: MapSegmentOutput) => {
+			const nextLocked = !segment.locked;
+			saveFrameMutation.mutate({
+				goalMapId,
+				id: segment.id,
+				name: segment.name,
+				configId: segment.configId,
+				orderIndex: segment.orderIndex,
+				color: segment.color ?? undefined,
+				nodeIds: directNodeIdsOf(segments ?? [], segment.id),
+				locked: nextLocked,
+			});
+			toast.success(nextLocked ? "Segmen dikunci" : "Kunci segmen dibuka");
 		},
 		[segments, goalMapId, saveFrameMutation],
 	);
@@ -630,6 +650,17 @@ export function GoalMapEditor() {
 		[segments],
 	);
 
+	// Editing a locked segment keeps its draft frame fixed too: the lock must
+	// hold while the teacher adjusts the name/color/concepts, not just on canvas.
+	const editingLocked = useMemo(
+		() =>
+			Boolean(
+				segmentDraft?.id &&
+				activeSegments.some((segment) => segment.id === segmentDraft.id && segment.locked),
+			),
+		[segmentDraft?.id, activeSegments],
+	);
+
 	// ── Graph change handlers ─────────────────────────────────
 	const onNodesChange = useCallback(
 		(changes: import("@xyflow/react").NodeChange<Node>[]) => {
@@ -657,9 +688,9 @@ export function GoalMapEditor() {
 				c: import("@xyflow/react").NodeChange<Node>,
 			): c is import("@xyflow/react").NodeChange<Node> & { id: string } =>
 				"id" in c && c.id === "segment-draft";
-			const draftFrameChanges = changes.filter(
-				(c) => c.type !== "select" && isDraftFrameChange(c),
-			);
+			const draftFrameChanges = editingLocked
+				? []
+				: changes.filter((c) => c.type !== "select" && isDraftFrameChange(c));
 
 			// The draft frame is local until Simpan. Drag/resize updates its bounds;
 			// initial measurement changes are ignored so auto-fit stays live.
@@ -712,7 +743,15 @@ export function GoalMapEditor() {
 				});
 			}
 
-			const frameChanges = changes.filter((c) => c.type !== "select" && isFrameChange(c));
+			const frameChanges = changes.filter(
+				(c): c is import("@xyflow/react").NodeChange<Node> & { id: string } => {
+					if (c.type === "select" || !isFrameChange(c)) return false;
+					const segmentId = c.id.slice("segment-frame-".length);
+					return !activeSegments.some(
+						(segment) => segment.locked && segment.id === segmentId,
+					);
+				},
+			);
 
 			// Frame moves/resizes update local bounds state (not the machine);
 			// they persist to the segment when the gesture ends.
@@ -760,7 +799,7 @@ export function GoalMapEditor() {
 			const next = applyNodeChanges(other, stableNodes);
 			send({ type: "SET_NODES", nodes: next });
 		},
-		[stableNodes, send, persistFrameBounds, getNodes],
+		[stableNodes, send, persistFrameBounds, getNodes, activeSegments, editingLocked],
 	);
 
 	const onEdgesChange = useCallback(
@@ -1059,6 +1098,7 @@ export function GoalMapEditor() {
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
 					headerOffset: headerOffsets[placedIndex],
 					polygon: polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined,
+					locked: segment.locked,
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
 						const suffix =
@@ -1074,7 +1114,7 @@ export function GoalMapEditor() {
 						deleteFrameMutationRef.current.mutate({ id: segment.id });
 					},
 				},
-				draggable: true,
+				draggable: !segment.locked,
 				selectable: true,
 				deletable: false,
 				connectable: false,
@@ -1091,7 +1131,7 @@ export function GoalMapEditor() {
 			if (!id.startsWith("segment-frame-")) return [];
 			const segmentId = id.slice("segment-frame-".length);
 			const segment = activeSegments.find((candidate) => candidate.id === segmentId);
-			if (!segment) return [];
+			if (!segment || segment.locked) return [];
 			const points = polygonOverrides[segmentId] ?? segment.framePolygon;
 			if (!points || points.length < 3) return [];
 			const node = segmentFrameNodes.find((candidate) => candidate.id === id);
@@ -1156,15 +1196,16 @@ export function GoalMapEditor() {
 			data: {
 				label: segmentDraft.name.trim() || "Segmen baru",
 				color: segmentDraft.color,
-				showResizer: true,
+				locked: editingLocked,
+				showResizer: !editingLocked,
 				polygon: segmentDraft.polygon ?? undefined,
 			},
-			draggable: true,
+			draggable: !editingLocked,
 			selectable: false,
 			deletable: false,
 			connectable: false,
 		} as Node;
-	}, [segmentDraft, draftFrameBounds]);
+	}, [segmentDraft, draftFrameBounds, editingLocked]);
 
 	const canvasNodes = useMemo(() => {
 		// Review mode renders exactly the student's view: segment frames are
@@ -2612,6 +2653,7 @@ export function GoalMapEditor() {
 							)
 						}
 						onEditSegment={editSegmentInPanel}
+						onToggleLock={toggleSegmentLock}
 						onDeleteSegment={deleteSegmentFromPanel}
 						onReorderSegment={reorderSegment}
 						onFocusSegment={focusSegment}

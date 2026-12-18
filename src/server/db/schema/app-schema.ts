@@ -215,6 +215,9 @@ export const mapSegments = sqliteTable(
 		// percentages (0-100) of frameBounds so the polygon scales with the
 		// frame; null means the frame is a plain rectangle.
 		framePolygon: text("frame_polygon", { mode: "json" }),
+		// Locked frames keep their position and size in the goal-map editor so
+		// accidental drags/resizes cannot move the segment around.
+		locked: integer("locked", { mode: "boolean" }).notNull().default(false),
 		...timestamps,
 	},
 	(table) => [index("map_segments_goalMapId_idx").on(table.goalMapId)],

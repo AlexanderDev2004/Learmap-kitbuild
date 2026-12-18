@@ -1,6 +1,6 @@
 import type { Node, NodeProps } from "@xyflow/react";
 import { Handle, NodeResizer, Position } from "@xyflow/react";
-import { Trash2 } from "lucide-react";
+import { Lock, Trash2 } from "lucide-react";
 import { memo } from "react";
 
 import type { FramePoint } from "@/features/goal-map/lib/frame-polygon";
@@ -19,6 +19,8 @@ type SegmentFrameNodeData = {
 	polygon?: readonly FramePoint[];
 	/** Optional diagnosis badge shown next to the label (Analyzer view). */
 	verdict?: { text: string; tone: SegmentVerdictTone };
+	/** Locked frames cannot be dragged, resized, or polygon-edited. */
+	locked?: boolean;
 	onDelete?: () => void;
 };
 
@@ -88,7 +90,7 @@ function SegmentFrameNodeComponent({
 				style={{ visibility: "hidden", left: 0, top: 0, width: 1, height: 1 }}
 			/>
 			<NodeResizer
-				isVisible={!!selected || !!data?.showResizer}
+				isVisible={!data?.locked && (!!selected || !!data?.showResizer)}
 				minWidth={160}
 				minHeight={100}
 				lineStyle={{ borderColor: polygon ? "transparent" : color }}
@@ -137,6 +139,9 @@ function SegmentFrameNodeComponent({
 					>
 						{data?.label ?? "Segmen"}
 					</span>
+					{data?.locked && (
+						<Lock className="size-3 shrink-0 text-white" aria-label="Segmen terkunci" />
+					)}
 				</div>
 			</div>
 			{data?.verdict && (

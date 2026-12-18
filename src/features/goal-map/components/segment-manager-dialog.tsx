@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { Copy, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Copy, Loader2, Lock, Pencil, Plus, Sparkles, Trash2, Unlock } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -136,6 +136,13 @@ export function SegmentManagerDialog({
 		operation: "delete segment",
 		showSuccess: true,
 		successMessage: "Segment deleted",
+		onSuccess: invalidate,
+	});
+	// Locking keeps the frame's position/size fixed in the goal-map editor.
+	const lockMutation = useRpcMutation(GoalMapRpc.saveSegment(), {
+		operation: "toggle segment lock",
+		showSuccess: true,
+		successMessage: "Lock updated",
 		onSuccess: invalidate,
 	});
 	const autoMutation = useRpcMutation(GoalMapRpc.autoSegmentByDepth(), {
@@ -712,6 +719,47 @@ export function SegmentManagerDialog({
 											</p>
 										</div>
 										<div className="flex shrink-0 gap-1">
+											<Button
+												variant="ghost"
+												size="icon"
+												className={
+													segment.locked ? "text-amber-600" : undefined
+												}
+												aria-label={
+													segment.locked
+														? `Buka kunci ${segment.name}`
+														: `Kunci ${segment.name}`
+												}
+												aria-pressed={segment.locked}
+												title={
+													segment.locked
+														? "Buka kunci — frame bisa dipindah"
+														: "Kunci — frame tidak bisa dipindah"
+												}
+												disabled={lockMutation.isPending}
+												onClick={() =>
+													lockMutation.mutate({
+														goalMapId,
+														id: segment.id,
+														name: segment.name,
+														configId: segment.configId,
+														orderIndex: segment.orderIndex,
+														color: segment.color ?? undefined,
+														parentId: segment.parentId,
+														nodeIds: directNodeIdsOf(
+															configSegments,
+															segment.id,
+														),
+														locked: !segment.locked,
+													})
+												}
+											>
+												{segment.locked ? (
+													<Lock className="size-4" />
+												) : (
+													<Unlock className="size-4 text-muted-foreground" />
+												)}
+											</Button>
 											<Button
 												variant="ghost"
 												size="sm"
