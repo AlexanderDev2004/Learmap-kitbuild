@@ -4,6 +4,7 @@ import { Auth } from "@/lib/auth";
 import { RateLimiter } from "@/lib/rate-limiter";
 import { DatabaseLive } from "@/server/db/client";
 
+import { seedBumi } from "./bumi.js";
 import { seedRantaiMakanan } from "./rantai-makanan.js";
 import { seedUsers } from "./seeders/index.js";
 
@@ -14,12 +15,15 @@ import { seedUsers } from "./seeders/index.js";
  *      on production: goal map + kit + 8 segments (P1-P4 Paragraf, D1-D4
  *      Depth-Topic) with frames, Pre/Post/Delayed-Test forms, perception and
  *      TAM questionnaires, and the assignment wiring them together.
+ *   3. The "Bumi" kit-build activity without segmentation: 49-concept goal
+ *      map + kit + Pre-Test, Post-Test, and perception questionnaire.
  */
 const program = Effect.gen(function* () {
 	yield* Effect.log("Seeding database...");
 
 	yield* seedUsers();
 	yield* seedRantaiMakanan();
+	yield* seedBumi();
 
 	yield* Effect.log(
 		"--- Seed completed ---\n" +
@@ -36,7 +40,10 @@ const program = Effect.gen(function* () {
 			"Created:\n" +
 			"  - Goal map Rantai Makanan + kit + 8 segments (4 Paragraf, 4 Depth-Topic) with frames\n" +
 			"  - Forms: Pre-Test, Post-Test, Delayed Test, Kuesioner Persepsi, TAM\n" +
-			"  - Assignment: Uji Coba Dua Model Segmen - Rantai Makanan\n",
+			"  - Assignment: Uji Coba Dua Model Segmen - Rantai Makanan\n" +
+			"  - Goal map Bumi + kit + 49 concepts (97 nodes), tanpa segmentasi\n" +
+			"  - Forms: Bumi Pre-Test, Bumi Post-Test, Kuesioner Persepsi Bumi\n" +
+			"  - Assignment: Bumi — Kit-Build Tanpa Segmentasi\n",
 	);
 }).pipe(
 	Effect.provide(

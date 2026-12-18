@@ -19,6 +19,7 @@
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
 		"db:seed": "tsx --env-file=.env scripts/seed/index.ts",
+		"db:seed:bumi": "tsx --env-file=.env scripts/seed/bumi.ts",
 		"db:seed:fotosintesis": "tsx --env-file=.env scripts/seed/photosynthesis.ts",
 		"db:seed:java": "tsx --env-file=.env scripts/seed/java.ts",
 		"db:seed:segment-users": "tsx --env-file=.env scripts/seed/segment-test-users.ts",
