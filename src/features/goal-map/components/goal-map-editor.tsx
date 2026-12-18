@@ -1880,6 +1880,31 @@ export function GoalMapEditor() {
 		toast.success("Frame created");
 	}, [selectedIdSet, stableNodes, getNodes, send]);
 
+	// Concepts and links whose center falls inside a pen-drawn outline. Shared
+	// by the create-segment flow and by pen selection while a draft is open.
+	const nodesInsideOutline = useCallback(
+		(drawn: FramePoint[]) => {
+			const rfNodes = getNodes();
+			const measured = (id: string) => {
+				const rfNode = rfNodes.find((n) => n.id === id);
+				return { w: rfNode?.measured?.width ?? 150, h: rfNode?.measured?.height ?? 60 };
+			};
+			return stableNodes.filter(
+				(n) =>
+					!n.parentId &&
+					(n.type === "text" || n.type === "image" || n.type === "connector") &&
+					isPointInPolygon(
+						{
+							x: n.position.x + measured(n.id).w / 2,
+							y: n.position.y + measured(n.id).h / 2,
+						},
+						drawn,
+					),
+			);
+		},
+		[stableNodes, getNodes],
+	);
+
 	// A frame drawn point by point with the Pen tool becomes a segment in the
 	// active configuration. Membership follows the polygon, not its bounding
 	// box, so an irregular outline can hug the concepts the teacher selected.
@@ -1896,23 +1921,7 @@ export function GoalMapEditor() {
 				return;
 			}
 
-			const rfNodes = getNodes();
-			const measured = (id: string) => {
-				const rfNode = rfNodes.find((n) => n.id === id);
-				return { w: rfNode?.measured?.width ?? 150, h: rfNode?.measured?.height ?? 60 };
-			};
-			const members = stableNodes.filter(
-				(n) =>
-					!n.parentId &&
-					(n.type === "text" || n.type === "image" || n.type === "connector") &&
-					isPointInPolygon(
-						{
-							x: n.position.x + measured(n.id).w / 2,
-							y: n.position.y + measured(n.id).h / 2,
-						},
-						drawn,
-					),
-			);
+			const members = nodesInsideOutline(drawn);
 
 			if (members.length === 0) {
 				toast.error("Frame tidak berisi konsep atau link");
@@ -1956,12 +1965,102 @@ export function GoalMapEditor() {
 			activeConfig,
 			activeSegments.length,
 			pendingSegments.length,
-			stableNodes,
-			getNodes,
+			nodesInsideOutline,
 			goalMapId,
 			saveSegmentsMutation,
 			segmentOwnerByNodeId,
 		],
+	);
+
+	// While a segment draft is open (including a child draft), Pen selects the
+	// concepts inside the outline into that draft instead of saving a new
+	// segment. Selected concepts render bold immediately, and concepts owned by
+	// another segment are left for the teacher to move deliberately.
+	const addOutlineToDraft = useCallback(
+		(drawn: FramePoint[]) => {
+			if (!segmentDraft) return;
+			const frame = toFramePolygon(drawn, PEN_FRAME_PADDING);
+			if (!frame) {
+				toast.error("Gambar frame dengan minimal 3 titik");
+				return;
+			}
+			const conceptIds = nodesInsideOutline(drawn)
+				.filter((node) => node.type === "text" || node.type === "image")
+				.map((node) => node.id);
+			if (conceptIds.length === 0) {
+				toast.error("Frame tidak berisi konsep");
+				return;
+			}
+
+			const draftId = segmentDraft.id;
+			const existing = new Set(segmentDraft.conceptIds);
+			const inherited = new Set(draftInherited.map((item) => item.nodeId));
+			const descendants = draftId
+				? descendantSegmentIds(activeSegments, draftId)
+				: new Set<string>();
+			const additions: string[] = [];
+			let skipped = 0;
+			for (const nodeId of conceptIds) {
+				if (existing.has(nodeId) || inherited.has(nodeId)) continue;
+				const owner = segmentOwnerByNodeId.get(nodeId);
+				if (owner) {
+					const ownerIsAncestor = draftId
+						? descendantSegmentIds(activeSegments, owner.id).has(draftId)
+						: false;
+					const ownerIsDescendant = draftId ? descendants.has(owner.id) : false;
+					if (ownerIsDescendant || !ownerIsAncestor) {
+						skipped += 1;
+						continue;
+					}
+				}
+				additions.push(nodeId);
+			}
+
+			setPenMode(false);
+			if (additions.length === 0) {
+				toast.info(
+					skipped > 0
+						? `${skipped} konsep sudah ada di segmen lain`
+						: "Semua konsep di frame sudah dipilih",
+				);
+				return;
+			}
+
+			setSegmentDraft((prev) =>
+				prev
+					? {
+							...prev,
+							conceptIds: [...prev.conceptIds, ...additions],
+							manualFrame: {
+								x: frame.x,
+								y: frame.y,
+								w: frame.width,
+								h: frame.height,
+							},
+							polygon: frame.points,
+						}
+					: prev,
+			);
+			setSegmentConflict(null);
+			toast.success(
+				`${additions.length} konsep ditambahkan ke ${segmentDraft.name.trim() || "segmen"}`,
+			);
+			if (skipped > 0) {
+				toast.info(`${skipped} konsep dilewati karena sudah ada di segmen lain`);
+			}
+		},
+		[segmentDraft, draftInherited, activeSegments, segmentOwnerByNodeId, nodesInsideOutline],
+	);
+
+	const completePenOutline = useCallback(
+		(drawn: FramePoint[]) => {
+			if (segmentDraft) {
+				addOutlineToDraft(drawn);
+				return;
+			}
+			void createSegmentFromOutline(drawn);
+		},
+		[segmentDraft, addOutlineToDraft, createSegmentFromOutline],
 	);
 
 	const ungroupSelected = useCallback(() => {
@@ -2444,7 +2543,7 @@ export function GoalMapEditor() {
 				{penMode && !reviewMode && (
 					<EditorOverlayHotkeys>
 						<PenFrameOverlay
-							onComplete={createSegmentFromOutline}
+							onComplete={completePenOutline}
 							onCancel={() => setPenMode(false)}
 						/>
 					</EditorOverlayHotkeys>

@@ -181,7 +181,7 @@ export function PenFrameOverlay({ onComplete, onCancel }: PenFrameOverlayProps) 
 				<span className="text-center">
 					<span className="font-medium">
 						{closed
-							? "Frame siap disimpan"
+							? "Frame siap dipakai"
 							: points.length < MIN_POINTS
 								? `Klik untuk menambah titik (minimal ${MIN_POINTS})`
 								: "Tutup dengan klik titik pertama/Enter, atau tekan OK"}
