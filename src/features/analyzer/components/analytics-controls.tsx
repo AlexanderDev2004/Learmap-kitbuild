@@ -2,6 +2,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Switch } from "@/components/ui/switch";
+import { flattenSegmentTree, segmentTreeLabels } from "@/features/goal-map/lib/segment-tree";
 import type { VisibilityState } from "@/features/learner-map/lib/visibility";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,9 @@ interface AnalyticsControlsProps {
 		id: string;
 		name: string;
 		color: string | null;
+		parentId?: string | null;
+		configId?: string | null;
+		orderIndex?: number;
 	}>;
 	className?: string;
 }
@@ -39,6 +43,8 @@ export function AnalyticsControls({
 	// Per-segment frame list is collapsed by default to keep the panel compact.
 	const [segmentListOpen, setSegmentListOpen] = useState(false);
 	const hiddenCount = visibility.hiddenSegmentIds.length;
+	const segmentTree = segments ? flattenSegmentTree(segments) : [];
+	const segmentLabels = segments ? segmentTreeLabels(segments) : new Map<string, string>();
 	const toggleSegment = (segmentId: string, shown: boolean) => {
 		const hidden = new Set(visibility.hiddenSegmentIds);
 		if (shown) {
@@ -163,7 +169,7 @@ export function AnalyticsControls({
 							</button>
 							{segmentListOpen && (
 								<div className="flex flex-col gap-2">
-									{segments.map((segment) => {
+									{segmentTree.map(({ segment, depth }) => {
 										const shown = !visibility.hiddenSegmentIds.includes(
 											segment.id,
 										);
@@ -171,6 +177,11 @@ export function AnalyticsControls({
 											<div
 												key={segment.id}
 												className="flex items-center gap-2 text-xs"
+												style={
+													depth > 0
+														? { marginLeft: depth * 12 }
+														: undefined
+												}
 											>
 												<Switch
 													checked={shown}
@@ -184,7 +195,9 @@ export function AnalyticsControls({
 														backgroundColor: segment.color ?? "#64748b",
 													}}
 												/>
-												<span className="truncate">{segment.name}</span>
+												<span className="truncate">
+													{segmentLabels.get(segment.id)}. {segment.name}
+												</span>
 											</div>
 										);
 									})}

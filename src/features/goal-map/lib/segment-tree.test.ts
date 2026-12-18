@@ -6,6 +6,7 @@ import {
 	directNodeIdsOf,
 	flattenSegmentTree,
 	inheritedNodeIdsOf,
+	segmentTreeLabels,
 	sortParentsFirst,
 	validateParent,
 	withEffectiveNodeIds,
@@ -80,6 +81,14 @@ describe("segment-tree", () => {
 			["grand", 2],
 			["other", 0],
 		]);
+	});
+
+	it("numbers nested segments by their branch", () => {
+		const labels = segmentTreeLabels(rows);
+		expect(labels.get("root")).toBe("1");
+		expect(labels.get("child")).toBe("1.1");
+		expect(labels.get("grand")).toBe("1.1.1");
+		expect(labels.get("other")).toBe("2");
 	});
 
 	it("orders copied rows so parents come before children", () => {

@@ -20,7 +20,12 @@ export interface SegmentVerdict {
 	tone: SegmentVerdictTone;
 }
 
-type SegmentLike = { id: string; nodeIds: string[]; orderIndex?: number };
+type SegmentLike = {
+	id: string;
+	nodeIds: string[];
+	orderIndex?: number;
+	parentId?: string | null;
+};
 
 export function computeSegmentVerdicts(
 	goalNodes: ReadonlyArray<Node>,
@@ -45,29 +50,48 @@ export function computeSegmentVerdicts(
 	// Cumulative segments overlap, so a proposition would belong to every
 	// later segment as well. Rank segments by their order and count a
 	// proposition only in the first segment where both endpoints exist: the
-	// layer where the proposition first becomes buildable.
+	// layer where the proposition first becomes buildable. Nested segments are
+	// exempt: a parent and its child are separate views, so a proposition in
+	// the child counts for both instead of the parent hiding the child.
 	const rankById = new Map<string, number>();
 	segments
 		.map((segment, index) => ({ segment, rank: segment.orderIndex ?? index }))
 		.sort((a, b) => a.rank - b.rank)
 		.forEach((entry, index) => rankById.set(entry.segment.id, index));
 
-	const earliestSharedSegment = (
+	const parentById = new Map<string, string | null>();
+	for (const segment of segments) {
+		if (segment.parentId) parentById.set(segment.id, segment.parentId);
+	}
+	const isAncestor = (ancestorId: string, descendantId: string): boolean => {
+		let current = parentById.get(descendantId) ?? null;
+		const seen = new Set<string>();
+		while (current && !seen.has(current)) {
+			if (current === ancestorId) return true;
+			seen.add(current);
+			current = parentById.get(current) ?? null;
+		}
+		return false;
+	};
+	const nestedWith = (a: string, b: string) => isAncestor(a, b) || isAncestor(b, a);
+
+	const sharedSegments = (
 		source: Set<string> | undefined,
 		target: Set<string> | undefined,
-	): string | null => {
-		if (!source || !target) return null;
-		let best: string | null = null;
-		let bestRank = Number.POSITIVE_INFINITY;
+	): string[] => {
+		if (!source || !target) return [];
+		const shared: string[] = [];
 		for (const segmentId of source) {
-			if (!target.has(segmentId)) continue;
-			const rank = rankById.get(segmentId) ?? Number.POSITIVE_INFINITY;
-			if (rank < bestRank) {
-				best = segmentId;
-				bestRank = rank;
-			}
+			if (target.has(segmentId)) shared.push(segmentId);
 		}
-		return best;
+		return shared.filter((segmentId) => {
+			const rank = rankById.get(segmentId) ?? Number.POSITIVE_INFINITY;
+			return !shared.some((other) => {
+				if (other === segmentId) return false;
+				const otherRank = rankById.get(other) ?? Number.POSITIVE_INFINITY;
+				return otherRank < rank && !nestedWith(other, segmentId);
+			});
+		});
 	};
 
 	const result = new Map<string, SegmentVerdict>();
@@ -89,21 +113,23 @@ export function computeSegmentVerdicts(
 		if (entry) entry[key] += 1;
 	};
 
-	// Goal propositions (correct + missing) count once, at the layer where both
-	// endpoints first exist.
+	// Goal propositions (correct + missing) count at the layer where both
+	// endpoints first exist, and independently in nested child segments.
 	for (const triple of diagnosis.correct) {
-		const segmentId = earliestSharedSegment(
+		for (const segmentId of sharedSegments(
 			segmentsByGoalId.get(triple.sourceId),
 			segmentsByGoalId.get(triple.targetId),
-		);
-		if (segmentId) bump(segmentId, "correct");
+		)) {
+			bump(segmentId, "correct");
+		}
 	}
 	for (const triple of diagnosis.missing) {
-		const segmentId = earliestSharedSegment(
+		for (const segmentId of sharedSegments(
 			segmentsByGoalId.get(triple.sourceId),
 			segmentsByGoalId.get(triple.targetId),
-		);
-		if (segmentId) bump(segmentId, "missing");
+		)) {
+			bump(segmentId, "missing");
+		}
 	}
 
 	// Learner propositions that are not in the goal map: join via node labels,
@@ -134,8 +160,9 @@ export function computeSegmentVerdicts(
 		if (!sourceLabel || !targetLabel) continue;
 		const source = segmentsByGoalLabel.get(sourceLabel);
 		const target = segmentsByGoalLabel.get(targetLabel);
-		const segmentId = earliestSharedSegment(source, target);
-		if (segmentId) bump(segmentId, "excessive");
+		for (const segmentId of sharedSegments(source, target)) {
+			bump(segmentId, "excessive");
+		}
 	}
 
 	for (const segment of segments) {

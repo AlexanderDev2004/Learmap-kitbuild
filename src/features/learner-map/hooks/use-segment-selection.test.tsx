@@ -114,4 +114,20 @@ describe("useSegmentSelection", () => {
 
 		expect(second.result.current.selectedSegmentIds).toEqual(["a"]);
 	});
+
+	it("starts on the first root segment of a nested tree", () => {
+		const { result } = renderHook(() =>
+			useSegmentSelection({
+				assignmentId: "assignment-1",
+				userId: "student-1",
+				// The child row comes first but must not become the default view.
+				segments: [
+					{ id: "child", parentId: "root", orderIndex: 0 },
+					{ id: "root", parentId: null, orderIndex: 0 },
+				],
+			}),
+		);
+
+		expect(result.current.selectedSegmentIds).toEqual(["root"]);
+	});
 });

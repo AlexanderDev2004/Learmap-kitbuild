@@ -179,6 +179,26 @@ export function flattenSegmentTree<T extends SegmentTreeItem>(
 	return flat;
 }
 
+/**
+ * Number each segment by its position among its siblings ("1", "1.1", "2"), so
+ * a nested segment reads as a branch of its parent instead of a flat list.
+ */
+export function segmentTreeLabels<T extends SegmentTreeItem>(
+	segments: readonly T[],
+): Map<string, string> {
+	const children = buildSegmentChildren(segments);
+	const labels = new Map<string, string>();
+	const walk = (list: readonly T[], prefix: string) => {
+		list.forEach((segment, index) => {
+			const label = prefix ? `${prefix}.${index + 1}` : `${index + 1}`;
+			labels.set(segment.id, label);
+			walk(children.get(segment.id) ?? [], label);
+		});
+	};
+	walk(children.get(ROOT_SEGMENT_KEY) ?? [], "");
+	return labels;
+}
+
 export type ParentValidation =
 	| { ok: true }
 	| { ok: false; reason: "missing" | "self" | "cycle" | "config" };

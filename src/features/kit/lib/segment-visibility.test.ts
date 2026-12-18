@@ -26,4 +26,20 @@ describe("hiddenSegmentNodeIds", () => {
 		expect(hiddenSegmentNodeIds(segments, ["a", "b"], mapNodeIds)).toEqual(new Set(["4", "5"]));
 		expect(hiddenSegmentNodeIds(segments, ["a", "c"], mapNodeIds)).toEqual(new Set(["3", "5"]));
 	});
+
+	it("menampilkan seluruh subtree saat segmen induk dipilih", () => {
+		const nested = [
+			{ id: "parent", parentId: null, nodeIds: ["1", "2"] },
+			{ id: "child", parentId: "parent", nodeIds: ["3"] },
+			{ id: "other", parentId: null, nodeIds: ["4"] },
+		];
+		// A parent owns both its own concepts and its child's concepts.
+		expect(hiddenSegmentNodeIds(nested, ["parent"], ["1", "2", "3", "4", "5"])).toEqual(
+			new Set(["4", "5"]),
+		);
+		// Selecting only the child does not reveal the parent's own concepts.
+		expect(hiddenSegmentNodeIds(nested, ["child"], ["1", "2", "3", "4", "5"])).toEqual(
+			new Set(["1", "2", "4", "5"]),
+		);
+	});
 });

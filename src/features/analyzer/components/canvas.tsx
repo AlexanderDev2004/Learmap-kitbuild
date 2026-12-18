@@ -122,16 +122,18 @@ function AnalyticsCanvasInner({
 		if (list.length === 0) return [];
 		if (currentLearnerMaps.length !== 1) return [];
 		const learner = currentLearnerMaps[0];
+		const segmentsForVerdicts = list.map((s) => ({
+			id: s.id,
+			nodeIds: [...s.nodeIds],
+			orderIndex: s.orderIndex,
+			parentId: s.parentId,
+		}));
 		const verdicts = computeSegmentVerdicts(
 			goalMap.nodes,
 			goalMap.edges,
 			learner.nodes,
 			learner.edges,
-			list.map((s) => ({
-				id: s.id,
-				nodeIds: [...s.nodeIds],
-				orderIndex: s.orderIndex,
-			})),
+			segmentsForVerdicts,
 		);
 		const PADDING = 28;
 		const measured = (id: string) => {

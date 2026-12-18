@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { flattenSegmentTree } from "@/features/goal-map/lib/segment-tree";
 import {
 	readSegmentSelection,
 	writeSegmentSelection,
@@ -7,6 +8,9 @@ import {
 
 interface SegmentOption {
 	id: string;
+	parentId?: string | null;
+	configId?: string | null;
+	orderIndex?: number;
 }
 
 interface UseSegmentSelectionOptions<T extends SegmentOption> {
@@ -42,9 +46,20 @@ export function useSegmentSelection<T extends SegmentOption>({
 		setRestoredSelectionFor(restoreKey);
 	}, [assignmentId, restoreKey, restoredSelectionFor, userId]);
 
+	// Start with the first root segment in tree order, so a nested child never
+	// becomes the default view just because its row came first.
+	const defaultSegmentId = useMemo(
+		() => flattenSegmentTree(segments)[0]?.segment.id ?? null,
+		[segments],
+	);
 	const selectedSegmentIds = useMemo(
-		() => (selection.kind === "auto" ? (segments[0] ? [segments[0].id] : []) : selection.ids),
-		[selection, segments],
+		() =>
+			selection.kind === "auto"
+				? defaultSegmentId
+					? [defaultSegmentId]
+					: []
+				: selection.ids,
+		[selection, defaultSegmentId],
 	);
 	const activeSegments = useMemo(
 		() => selectedSegmentIds.flatMap((id) => segments.filter((segment) => segment.id === id)),
@@ -55,14 +70,14 @@ export function useSegmentSelection<T extends SegmentOption>({
 		(segmentId: string) => {
 			setSelection((prev) => {
 				const currentIds =
-					prev.kind === "auto" ? (segments[0] ? [segments[0].id] : []) : prev.ids;
+					prev.kind === "auto" ? (defaultSegmentId ? [defaultSegmentId] : []) : prev.ids;
 				const ids = currentIds.includes(segmentId)
 					? currentIds.filter((id) => id !== segmentId)
 					: [...currentIds, segmentId];
 				return { kind: "segments", ids };
 			});
 		},
-		[segments],
+		[defaultSegmentId],
 	);
 	const selectAll = useCallback(() => setSelection({ kind: "segments", ids: [] }), []);
 

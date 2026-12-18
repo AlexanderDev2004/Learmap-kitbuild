@@ -58,4 +58,18 @@ describe("computeSegmentVerdicts", () => {
 		expect(verdicts.get("s1")?.total).toBe(1);
 		expect(verdicts.get("s2")?.total).toBe(0);
 	});
+
+	it("scores a nested child segment independently of its parent", () => {
+		const verdicts = computeSegmentVerdicts(goalNodes, goalEdges, goalNodes, goalEdges, [
+			// Effective membership: parent owns A,B,C plus its child's A,C.
+			{ id: "parent", parentId: null, orderIndex: 0, nodeIds: ["A", "B", "C"] },
+			{ id: "child", parentId: "parent", orderIndex: 1, nodeIds: ["A", "C"] },
+		]);
+
+		expect(verdicts.get("parent")?.correct).toBe(2);
+		expect(verdicts.get("parent")?.total).toBe(2);
+		expect(verdicts.get("child")?.correct).toBe(1);
+		expect(verdicts.get("child")?.total).toBe(1);
+		expect(verdicts.get("child")?.tone).toBe("correct");
+	});
 });

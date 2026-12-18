@@ -1,10 +1,6 @@
 import type * as React from "react";
 
-import {
-	buildSegmentChildren,
-	flattenSegmentTree,
-	ROOT_SEGMENT_KEY,
-} from "@/features/goal-map/lib/segment-tree";
+import { flattenSegmentTree, segmentTreeLabels } from "@/features/goal-map/lib/segment-tree";
 import { cn } from "@/lib/utils";
 
 interface SegmentPill {
@@ -28,24 +24,6 @@ interface SegmentFilterBarProps {
 }
 
 /**
- * Number each pill by its position among its siblings ("1", "1.1", "2"), so a
- * nested segment reads as a branch of its parent instead of a flat list.
- */
-function buildLabels(segments: readonly SegmentPill[]): Map<string, string> {
-	const children = buildSegmentChildren(segments);
-	const labels = new Map<string, string>();
-	const walk = (list: readonly SegmentPill[], prefix: string) => {
-		list.forEach((segment, index) => {
-			const label = prefix ? `${prefix}.${index + 1}` : `${index + 1}`;
-			labels.set(segment.id, label);
-			walk(children.get(segment.id) ?? [], label);
-		});
-	};
-	walk(children.get(ROOT_SEGMENT_KEY) ?? [], "");
-	return labels;
-}
-
-/**
  * Pills above the concept-map canvas that choose which segments are visible.
  * Clicking a pill toggles it, so several segments can be shown at once. With no
  * pill selected the full map is visible and "Semua" is active. Nested segments
@@ -63,7 +41,7 @@ export function SegmentFilterBar({
 	const selected = new Set(selectedIds);
 	const hasSelection = segments.some((segment) => selected.has(segment.id));
 	const tree = flattenSegmentTree(segments);
-	const labels = buildLabels(segments);
+	const labels = segmentTreeLabels(segments);
 
 	return (
 		<div className="absolute top-3 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm">
@@ -74,20 +52,20 @@ export function SegmentFilterBar({
 					<button
 						key={segment.id}
 						type="button"
-						style={
-							isSelected && segment.color
+						style={{
+							...(isSelected && segment.color
 								? {
 										backgroundColor: segment.color,
 										borderColor: segment.color,
 									}
-								: undefined
-						}
+								: {}),
+							...(depth > 0 ? { marginLeft: depth * 10 } : {}),
+						}}
 						className={cn(
 							"rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium transition-colors",
 							isSelected
 								? "bg-primary text-primary-foreground"
 								: "text-muted-foreground hover:bg-muted",
-							depth > 0 && "ml-1",
 						)}
 						aria-pressed={isSelected}
 						onClick={() => onToggle(segment.id)}
