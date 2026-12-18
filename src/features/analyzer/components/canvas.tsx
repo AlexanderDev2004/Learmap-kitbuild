@@ -127,7 +127,11 @@ function AnalyticsCanvasInner({
 			goalMap.edges,
 			learner.nodes,
 			learner.edges,
-			list.map((s) => ({ id: s.id, nodeIds: [...s.nodeIds] })),
+			list.map((s) => ({
+				id: s.id,
+				nodeIds: [...s.nodeIds],
+				orderIndex: s.orderIndex,
+			})),
 		);
 		const PADDING = 28;
 		const measured = (id: string) => {

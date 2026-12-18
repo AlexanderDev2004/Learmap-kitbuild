@@ -20,7 +20,7 @@ export interface SegmentVerdict {
 	tone: SegmentVerdictTone;
 }
 
-type SegmentLike = { id: string; nodeIds: string[] };
+type SegmentLike = { id: string; nodeIds: string[]; orderIndex?: number };
 
 export function computeSegmentVerdicts(
 	goalNodes: ReadonlyArray<Node>,
@@ -32,7 +32,7 @@ export function computeSegmentVerdicts(
 	const diagnosis = compareMaps(goalNodes, goalEdges, learnerNodes, learnerEdges);
 
 	// Goal node -> segment memberships (a concept may belong to several
-	// segments, e.g. the root of a depth-topic segmentation).
+	// segments, e.g. the root of a cumulative depth-topic segmentation).
 	const segmentsByGoalId = new Map<string, Set<string>>();
 	for (const segment of segments) {
 		for (const nodeId of segment.nodeIds) {
@@ -41,6 +41,34 @@ export function computeSegmentVerdicts(
 			segmentsByGoalId.set(nodeId, membership);
 		}
 	}
+
+	// Cumulative segments overlap, so a proposition would belong to every
+	// later segment as well. Rank segments by their order and count a
+	// proposition only in the first segment where both endpoints exist: the
+	// layer where the proposition first becomes buildable.
+	const rankById = new Map<string, number>();
+	segments
+		.map((segment, index) => ({ segment, rank: segment.orderIndex ?? index }))
+		.sort((a, b) => a.rank - b.rank)
+		.forEach((entry, index) => rankById.set(entry.segment.id, index));
+
+	const earliestSharedSegment = (
+		source: Set<string> | undefined,
+		target: Set<string> | undefined,
+	): string | null => {
+		if (!source || !target) return null;
+		let best: string | null = null;
+		let bestRank = Number.POSITIVE_INFINITY;
+		for (const segmentId of source) {
+			if (!target.has(segmentId)) continue;
+			const rank = rankById.get(segmentId) ?? Number.POSITIVE_INFINITY;
+			if (rank < bestRank) {
+				best = segmentId;
+				bestRank = rank;
+			}
+		}
+		return best;
+	};
 
 	const result = new Map<string, SegmentVerdict>();
 	const counts = new Map<string, { correct: number; missing: number; excessive: number }>();
@@ -61,18 +89,21 @@ export function computeSegmentVerdicts(
 		if (entry) entry[key] += 1;
 	};
 
-	// Goal propositions (correct + missing) join the segments of both endpoints.
-	const segmentsForGoalTriple = (t: { sourceId: string; targetId: string }) => {
-		const source = segmentsByGoalId.get(t.sourceId);
-		const target = segmentsByGoalId.get(t.targetId);
-		if (!source || !target) return [];
-		return [...source].filter((id) => target.has(id));
-	};
+	// Goal propositions (correct + missing) count once, at the layer where both
+	// endpoints first exist.
 	for (const triple of diagnosis.correct) {
-		for (const segmentId of segmentsForGoalTriple(triple)) bump(segmentId, "correct");
+		const segmentId = earliestSharedSegment(
+			segmentsByGoalId.get(triple.sourceId),
+			segmentsByGoalId.get(triple.targetId),
+		);
+		if (segmentId) bump(segmentId, "correct");
 	}
 	for (const triple of diagnosis.missing) {
-		for (const segmentId of segmentsForGoalTriple(triple)) bump(segmentId, "missing");
+		const segmentId = earliestSharedSegment(
+			segmentsByGoalId.get(triple.sourceId),
+			segmentsByGoalId.get(triple.targetId),
+		);
+		if (segmentId) bump(segmentId, "missing");
 	}
 
 	// Learner propositions that are not in the goal map: join via node labels,
@@ -103,10 +134,8 @@ export function computeSegmentVerdicts(
 		if (!sourceLabel || !targetLabel) continue;
 		const source = segmentsByGoalLabel.get(sourceLabel);
 		const target = segmentsByGoalLabel.get(targetLabel);
-		if (!source || !target) continue;
-		for (const segmentId of source) {
-			if (target.has(segmentId)) bump(segmentId, "excessive");
-		}
+		const segmentId = earliestSharedSegment(source, target);
+		if (segmentId) bump(segmentId, "excessive");
 	}
 
 	for (const segment of segments) {

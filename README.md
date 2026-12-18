@@ -60,10 +60,10 @@ This approach reduces cognitive load on students (no need to invent terminology)
 
 LearnMap is built for a thesis experiment comparing **two segmentation models** for Kit-Build concept maps:
 
-| Model                    | Description                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Paragraph Segmentation   | The concept map is segmented following the paragraph structure of the learning material.                   |
-| Depth-Topic Segmentation | The concept map is segmented following topic hierarchy depth (general concepts toward more specific ones). |
+| Model                    | Description                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Paragraph Segmentation   | The concept map is segmented following the paragraph structure of the learning material (disjoint chunks).                                                                         |
+| Depth-Topic Segmentation | The map is segmented into cumulative depth layers: each segment keeps every concept up to its depth (general concepts toward more specific ones), so the map grows layer by layer. |
 
 Grounded in segmentation theory (Schneider et al., 2021), which applies Mayer's Segmenting Principle to concept maps: meaningful, coherent segmentation can reduce cognitive load and improve learning outcomes.
 
@@ -179,9 +179,7 @@ CRUD, Auto Depth-Topic, and bulk import:
   **Paragraf (manual)** type, pick a color, then tick which nodes belong to it.
   Create one segment per paragraph of the reading material.
 - **Depth-Topic model** â€” choose the **Depth-Topic (kedalaman topik)** type.
-  Segments follow the depth levels of the topic hierarchy (core concept â†’ main
-  concepts â†’ details); the dialog can also generate them automatically from the
-  map structure.
+  Segments follow the depth levels of the topic hierarchy (core concept → main concepts → details) and are cumulative: each segment keeps every concept up to its level, so D2 includes D1, D3 includes D1–D2, and so on. In the thesis seed, the frame marks only the new layer; auto-generated segments auto-fit their cumulative concept set, so adjust the frame if you want a new-layer highlight. The dialog can also generate the segments automatically from the map structure.
 - **Import Frame** â€” frames you drew in the editor can be converted into
   segments in one go. Pick the segmentation model once in the import dialog
   (Paragraf or Depth-Topic) and it is applied to every imported frame.

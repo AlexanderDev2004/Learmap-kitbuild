@@ -8,8 +8,9 @@
  *   - EIGHT segments on the goal map, grouped into two configurations, each
  *     with a pre-modeled frame (frame_bounds) computed from node positions:
  *       P1-P4 in "Segmentasi Paragraf"  - reading-paragraph structure
- *       D1-D4 in "Segmentasi Kedalaman" - BFS depth levels from the root,
- *             mirroring the app's auto Depth-Topic segmentation
+ *       D1-D4 in "Segmentasi Kedalaman" - cumulative BFS depth layers:
+ *             Dk includes all levels up to k, so each segment keeps the
+ *             concepts already introduced; the frame marks the new layer
  *   - Forms: Pre-Test / Post-Test / Delayed Test (5 MCQ each) +
  *     perception questionnaire (7 Likert + 1 open) + TAM questionnaire (6 Likert)
  *   - One assignment over the kit wiring all five forms, targeted at the Java
@@ -240,13 +241,31 @@ const EDGES = [
 	{ id: "link-14-out", source: "link-14", target: "jaring-makanan" },
 ];
 
-// Both thesis models on the SAME goal map. D1-D4 mirror the app's auto
-// Depth-Topic segmentation (BFS shortest distance from the root).
+// Both thesis models on the SAME goal map. D1-D4 follow the app's cumulative
+// Depth-Topic segmentation (BFS shortest distance from the root): every segment
+// keeps the layers already introduced, while its frame highlights only the new
+// layer.
+const DEPTH_LEVELS = {
+	level0: ["rantai-makanan"],
+	level1: ["produsen", "konsumen", "pengurai", "aliran-energi"],
+	level2: [
+		"tumbuhan",
+		"konsumen-1",
+		"konsumen-2",
+		"konsumen-3",
+		"omnivora",
+		"bakteri-jamur",
+		"jaring-makanan",
+	],
+	level3: ["fotosintesis"],
+};
+
 const SEGMENTS: Array<{
 	name: string;
 	configName: string;
 	color: string;
 	nodeIds: string[];
+	frameNodeIds?: string[];
 }> = [
 	{
 		name: "P1 - Pengertian & Produsen",
@@ -276,33 +295,34 @@ const SEGMENTS: Array<{
 		name: "D1 - Level 0 (Konsep Inti)",
 		configName: "Segmentasi Kedalaman",
 		color: "#2563eb",
-		nodeIds: ["rantai-makanan"],
+		nodeIds: [...DEPTH_LEVELS.level0],
+		frameNodeIds: [...DEPTH_LEVELS.level0],
 	},
 	{
 		name: "D2 - Level 1 (Komponen Utama)",
 		configName: "Segmentasi Kedalaman",
 		color: "#0891b2",
-		nodeIds: ["produsen", "konsumen", "pengurai", "aliran-energi"],
+		nodeIds: [...DEPTH_LEVELS.level0, ...DEPTH_LEVELS.level1],
+		frameNodeIds: [...DEPTH_LEVELS.level1],
 	},
 	{
 		name: "D3 - Level 2 (Konsep Rincian)",
 		configName: "Segmentasi Kedalaman",
 		color: "#9333ea",
-		nodeIds: [
-			"tumbuhan",
-			"konsumen-1",
-			"konsumen-2",
-			"konsumen-3",
-			"omnivora",
-			"bakteri-jamur",
-			"jaring-makanan",
-		],
+		nodeIds: [...DEPTH_LEVELS.level0, ...DEPTH_LEVELS.level1, ...DEPTH_LEVELS.level2],
+		frameNodeIds: [...DEPTH_LEVELS.level2],
 	},
 	{
 		name: "D4 - Level 3 (Paling Spesifik)",
 		configName: "Segmentasi Kedalaman",
 		color: "#db2777",
-		nodeIds: ["fotosintesis"],
+		nodeIds: [
+			...DEPTH_LEVELS.level0,
+			...DEPTH_LEVELS.level1,
+			...DEPTH_LEVELS.level2,
+			...DEPTH_LEVELS.level3,
+		],
+		frameNodeIds: [...DEPTH_LEVELS.level3],
 	},
 ];
 
@@ -416,12 +436,14 @@ const PERCEPTION_QUESTIONS: SeedQuestion[] = [
 ];
 
 const TAM_QUESTIONS: SeedQuestion[] = [
+	// PU: tiga butir kegunaan.
 	likert("Menggunakan Kit-Build meningkatkan pemahaman bacaan saya."),
 	likert("Kit-Build membantu saya memahami struktur dan hubungan antar konsep dalam bacaan."),
-	likert("Kit-Build memudahkan saya mengorganisir informasi dari bacaan."),
-	likert("Belajar dengan Kit-Build lebih baik daripada metode konvensional."),
 	likert("Saya merasa Kit-Build berguna untuk pembelajaran saya."),
+	// PEoU: tiga butir kemudahan penggunaan.
 	likert("Saya merasa Kit-Build mudah digunakan."),
+	likert("Antarmuka Kit-Build jelas dan mudah dipahami."),
+	likert("Menghubungkan konsep di Kit-Build terasa intuitif."),
 ];
 
 function upsertForm(input: {
@@ -620,7 +642,7 @@ const program = Effect.gen(function* () {
 			orderIndex: index,
 			color: seg.color,
 			nodeIds: seg.nodeIds,
-			frameBounds: frameBoundsFor(seg.nodeIds),
+			frameBounds: frameBoundsFor(seg.frameNodeIds ?? seg.nodeIds),
 			deletedAt: null,
 		};
 		if (existingSeg[0]) {
@@ -630,7 +652,7 @@ const program = Effect.gen(function* () {
 		}
 	}
 	yield* Effect.log(
-		`  Segments ready: ${SEGMENTS.length} (4 Paragraf + 4 Depth-Topic, semua dengan frame)`,
+		`  Segments ready: ${SEGMENTS.length} (4 Paragraf + 4 Depth-Topic kumulatif, semua dengan frame)`,
 	);
 
 	// 6. Forms ---------------------------------------------------------------------

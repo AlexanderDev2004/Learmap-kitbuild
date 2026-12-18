@@ -10,7 +10,10 @@ type DepthEdge = { source: string; target: string };
  * so a concept directly links to every concept it is connected to through
  * a connector.
  *
- * Returns an ordered array of node-id groups (index 0 = most general).
+ * Returns an ordered array of cumulative node-id groups: index 0 holds the
+ * root concepts, index k holds every concept up to depth k. Each group is a
+ * growing sub-map, so a depth segment keeps the layers already introduced
+ * instead of isolating one level.
  */
 export function computeDepthSegments(
 	nodes: readonly DepthNode[],
@@ -87,5 +90,14 @@ export function computeDepthSegments(
 		levels[level].push(node.id);
 	}
 
-	return levels.filter((ids) => ids.length > 0);
+	// Cumulative groups: level 0, levels 0-1, levels 0-2, ... The last group
+	// is the whole map. This keeps every segment a valid sub-map on its own.
+	const cumulative: string[][] = [];
+	let accumulated: string[] = [];
+	for (const level of levels) {
+		if (level.length === 0) continue;
+		accumulated = [...accumulated, ...level];
+		cumulative.push([...accumulated]);
+	}
+	return cumulative;
 }
