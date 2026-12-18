@@ -1,7 +1,7 @@
 import { type Node, type NodeProps, NodeResizer } from "@xyflow/react";
 import { memo, useState } from "react";
 
-import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/segment-colors";
 import { cn } from "@/lib/utils";
 
 import { useNodeContext } from "../lib/node-context";

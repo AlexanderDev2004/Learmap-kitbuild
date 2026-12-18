@@ -106,6 +106,9 @@ describe("SegmentQuickPanel", () => {
 		});
 
 		expect(screen.getByText("2 dipilih")).toBeDefined();
+		expect(screen.getByText("Konsep")).toBeDefined();
+		expect(screen.getByText("Link")).toBeDefined();
+		expect(screen.getByText(/teks tebal = terpilih/i)).toBeDefined();
 		expect(screen.getByText("Sistem Operasi")).toBeDefined();
 		expect(screen.getByText("memiliki")).toBeDefined();
 		expect(screen.getByRole("button", { name: "Tambah ke Daftar" })).toHaveProperty(

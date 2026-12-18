@@ -2,6 +2,7 @@ import {
 	AlertTriangle,
 	ArrowDown,
 	ArrowUp,
+	Bold,
 	Link2,
 	Loader2,
 	PanelRightClose,
@@ -21,7 +22,7 @@ import type {
 	MapSegmentOutput,
 	SegmentConfigOutput,
 } from "@/features/goal-map/lib/map-segment-service";
-import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/segment-colors";
 import { flattenSegmentTree } from "@/features/goal-map/lib/segment-tree";
 import type { Node } from "@/features/learner-map/lib/comparator";
 import { cn } from "@/lib/utils";
@@ -306,6 +307,11 @@ export function SegmentQuickPanel({
 						</div>
 
 						<div className="space-y-1">
+							{draft.conceptIds.length > 0 && (
+								<span className="text-muted-foreground block text-[10px] font-medium uppercase tracking-wide">
+									Konsep
+								</span>
+							)}
 							{draft.conceptIds.map((nodeId) => {
 								const label = nodeLabel(nodes, nodeId);
 								return (
@@ -325,25 +331,30 @@ export function SegmentQuickPanel({
 										</span>
 										<button
 											type="button"
-											className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+											className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
 											aria-label={`Edit ${label}`}
 											title="Edit konsep"
 											onClick={() => onEditComponent(nodeId)}
 										>
-											<Pencil className="size-3" />
+											<Pencil className="size-3.5" />
 										</button>
 										<button
 											type="button"
-											className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+											className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
 											aria-label={`Hapus ${label} dari segmen`}
 											title="Hapus dari segmen"
 											onClick={() => onRemoveConcept(nodeId)}
 										>
-											<X className="size-3" />
+											<X className="size-3.5" />
 										</button>
 									</div>
 								);
 							})}
+							{draft.linkIds.length > 0 && (
+								<span className="text-muted-foreground block pt-1 text-[10px] font-medium uppercase tracking-wide">
+									Link
+								</span>
+							)}
 							{draft.linkIds.map((nodeId) => {
 								const label = nodeLabel(nodes, nodeId);
 								return (
@@ -360,21 +371,21 @@ export function SegmentQuickPanel({
 										</span>
 										<button
 											type="button"
-											className="hover:text-foreground shrink-0 rounded p-0.5"
+											className="hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
 											aria-label={`Edit ${label}`}
 											title="Edit link"
 											onClick={() => onEditComponent(nodeId)}
 										>
-											<Pencil className="size-3" />
+											<Pencil className="size-3.5" />
 										</button>
 										<button
 											type="button"
-											className="hover:text-foreground shrink-0 rounded p-0.5"
+											className="hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
 											aria-label={`Hapus ${label} dari segmen`}
 											title="Hapus dari segmen"
 											onClick={() => onRemoveLink(nodeId)}
 										>
-											<X className="size-3" />
+											<X className="size-3.5" />
 										</button>
 									</div>
 								);
@@ -406,12 +417,12 @@ export function SegmentQuickPanel({
 												</span>
 												<button
 													type="button"
-													className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+													className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted"
 													aria-label={`Edit ${label}`}
 													title="Edit konsep"
 													onClick={() => onEditComponent(nodeId)}
 												>
-													<Pencil className="size-3" />
+													<Pencil className="size-3.5" />
 												</button>
 											</div>
 										);
@@ -425,10 +436,14 @@ export function SegmentQuickPanel({
 							)}
 						</div>
 
-						<p className="text-muted-foreground text-[10px] leading-4">
-							Klik konsep atau link di canvas untuk memilih. Komponen terpilih tampil
-							di daftar dan bisa diedit lewat ikon pensil. Link ikut otomatis saat
-							kedua konsepnya dipilih.
+						<p className="text-muted-foreground flex items-start gap-1 text-[10px] leading-4">
+							<Bold className="mt-0.5 size-3 shrink-0" aria-hidden />
+							<span>
+								Klik konsep atau link di canvas untuk memilih (teks tebal =
+								terpilih, klik lagi untuk membatalkan). Komponen terpilih masuk
+								daftar ini dan bisa diedit lewat ikon pensil. Link ikut otomatis
+								saat kedua konsepnya dipilih.
+							</span>
 						</p>
 
 						{conflict && (

@@ -59,10 +59,8 @@ import {
 	type FramePoint,
 } from "@/features/goal-map/lib/frame-polygon";
 import { goalMapMachine } from "@/features/goal-map/lib/goal-map.machine";
-import {
-	SEGMENT_COLOR_PALETTE,
-	type MapSegmentOutput,
-} from "@/features/goal-map/lib/map-segment-service";
+import type { MapSegmentOutput } from "@/features/goal-map/lib/map-segment-service";
+import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/segment-colors";
 import {
 	buildConnectorEndpoints,
 	computeAutoLinkIds,

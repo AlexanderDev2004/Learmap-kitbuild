@@ -13,6 +13,8 @@ import { NonEmpty } from "@/lib/validation-schemas";
 import { Database } from "@/server/db/client";
 import { assignments, goalMaps, mapSegments, segmentConfigs } from "@/server/db/schema/app-schema";
 
+import { SEGMENT_COLOR_PALETTE } from "./segment-colors";
+
 export const ListSegmentsInput = Schema.Struct({
 	goalMapId: NonEmpty("Goal map ID"),
 });
@@ -491,16 +493,7 @@ const claimConcepts = (
 	});
 
 /** Default group colors used when none is chosen (auto depth-topic levels). */
-export const SEGMENT_COLOR_PALETTE = [
-	"#2563eb",
-	"#16a34a",
-	"#d97706",
-	"#9333ea",
-	"#dc2626",
-	"#0891b2",
-	"#65a30d",
-	"#db2777",
-] as const;
+export { SEGMENT_COLOR_PALETTE };
 
 function toFramePolygon(value: unknown): FramePolygonInput | null {
 	if (!Array.isArray(value)) return null;

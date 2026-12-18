@@ -1,19 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect } from "effect";
 
-import { NonEmpty } from "@/lib/validation-schemas";
+import { UpdateProfileInput } from "@/features/profile/lib/profile-service.shared";
 import { Database } from "@/server/db/client";
 import { user } from "@/server/db/schema/auth-schema";
 
-export const ProfileSchema = Schema.Struct({
-	name: NonEmpty("Name"),
-	age: Schema.NullOr(Schema.Number),
-	motivation: Schema.NullOr(Schema.String),
-});
-
-export const UpdateProfileInput = Schema.partial(ProfileSchema);
-
-export type UpdateProfileInput = typeof UpdateProfileInput.Type;
+export { ProfileSchema, UpdateProfileInput } from "@/features/profile/lib/profile-service.shared";
 
 export class UserNotFoundError extends Data.TaggedError("UserNotFoundError")<{
 	readonly userId: string;

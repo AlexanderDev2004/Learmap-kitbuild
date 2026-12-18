@@ -22,7 +22,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/segment-colors";
 import {
 	allowedParents,
 	descendantSegmentIds,
