@@ -63,6 +63,12 @@ const EDGE_TYPES = Object.freeze({
 	floating: FloatingEdge,
 });
 
+// Zoom is a multiplicative scale, so literal 0% or negative percentages are not
+// valid (nodes would vanish or flip). 0.001 reaches a displayed 0% minimum so
+// the canvas can be zoomed out all the way.
+const CANVAS_MIN_ZOOM = 0.001;
+const CANVAS_MAX_ZOOM = 2;
+
 /**
  * Unified concept map canvas used by both GoalMapEditor and LearnerMapEditor.
  *
@@ -188,6 +194,8 @@ export function ConceptMapCanvas({
 				onSelectionChange={onSelectionChange}
 				connectionRadius={80}
 				connectionMode={ConnectionMode.Loose}
+				minZoom={CANVAS_MIN_ZOOM}
+				maxZoom={CANVAS_MAX_ZOOM}
 				nodesDraggable={!readOnly}
 				nodesConnectable={!readOnly}
 				elementsSelectable={!readOnly}
