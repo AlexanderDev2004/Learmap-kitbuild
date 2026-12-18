@@ -1,5 +1,13 @@
 import { relations, sql } from "drizzle-orm";
-import { index, integer, real, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import {
+	index,
+	integer,
+	real,
+	sqliteTable,
+	text,
+	unique,
+	type AnySQLiteColumn,
+} from "drizzle-orm/sqlite-core";
 
 import { cohorts, user } from "./auth-schema";
 
@@ -186,6 +194,12 @@ export const mapSegments = sqliteTable(
 		// before configurations existed; every visible segment is attached.
 		configId: text("config_id").references(() => segmentConfigs.id, {
 			onDelete: "cascade",
+		}),
+		// Parent segment inside the same configuration. Null = root segment; a
+		// child's concepts are part of its parent's effective membership, so a
+		// parent frame wraps everything its descendants contain.
+		parentId: text("parent_id").references((): AnySQLiteColumn => mapSegments.id, {
+			onDelete: "set null",
 		}),
 		name: text("name").notNull(),
 		orderIndex: integer("order_index").notNull().default(0),

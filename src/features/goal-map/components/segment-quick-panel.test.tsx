@@ -31,6 +31,7 @@ function makeSegment(overrides: Partial<MapSegmentOutput> = {}): MapSegmentOutpu
 		id: "segment-1",
 		goalMapId: "map-1",
 		configId: "config-1",
+		parentId: null,
 		name: "Dasar OS",
 		orderIndex: 0,
 		color: "#2563eb",
@@ -58,11 +59,13 @@ function renderPanel(overrides: Partial<PanelProps> = {}) {
 		onDraftColorChange: vi.fn<(color: string) => void>(),
 		onRemoveConcept: vi.fn<(nodeId: string) => void>(),
 		onRemoveLink: vi.fn<(nodeId: string) => void>(),
+		onEditComponent: vi.fn<(nodeId: string) => void>(),
 		onResolveConflict: vi.fn<(move: boolean) => void>(),
 		onAddPending: vi.fn<() => void>(),
 		onSave: vi.fn<() => void>(),
 		onRemovePending: vi.fn<(index: number) => void>(),
 		onEditSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
+		onAddChildSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
 		onDeleteSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
 		onReorderSegment: vi.fn<(segment: MapSegmentOutput, direction: "up" | "down") => void>(),
 		onFocusSegment: vi.fn<(segment: MapSegmentOutput) => void>(),
@@ -113,6 +116,12 @@ describe("SegmentQuickPanel", () => {
 			"disabled",
 			false,
 		);
+
+		await user.click(screen.getByRole("button", { name: "Edit Sistem Operasi" }));
+		expect(props.onEditComponent).toHaveBeenCalledWith("konsep-1");
+
+		await user.click(screen.getByRole("button", { name: "Edit memiliki" }));
+		expect(props.onEditComponent).toHaveBeenCalledWith("link-1");
 
 		await user.click(screen.getByRole("button", { name: "Hapus Sistem Operasi dari segmen" }));
 		expect(props.onRemoveConcept).toHaveBeenCalledWith("konsep-1");
@@ -220,6 +229,34 @@ describe("SegmentQuickPanel", () => {
 
 		await user.click(screen.getByRole("button", { name: "Hapus Eksekusi Proses" }));
 		expect(props.onDeleteSegment).toHaveBeenCalledWith(segments[1]);
+	});
+
+	it("menampilkan segmen anak bertingkat dan tombol tambah sub-segmen", async () => {
+		const user = userEvent.setup();
+		const parent = makeSegment({ id: "segment-1", name: "Dasar OS", orderIndex: 0 });
+		const child = makeSegment({
+			id: "segment-2",
+			parentId: "segment-1",
+			name: "Proses",
+			orderIndex: 0,
+			nodeIds: ["konsep-1"],
+		});
+		const props = renderPanel({ segments: [child, parent] });
+
+		expect(screen.getByText("1. Dasar OS")).toBeDefined();
+		expect(screen.getByText("2. Proses")).toBeDefined();
+		// The child is reordered among its own siblings only.
+		expect(screen.getByRole("button", { name: "Naikkan Proses" })).toHaveProperty(
+			"disabled",
+			true,
+		);
+		expect(screen.getByRole("button", { name: "Turunkan Dasar OS" })).toHaveProperty(
+			"disabled",
+			true,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Tambah segmen anak dari Dasar OS" }));
+		expect(props.onAddChildSegment).toHaveBeenCalledWith(parent);
 	});
 
 	it("memakai Simpan Perubahan tanpa opsi Tambah ke Daftar saat mengedit", () => {

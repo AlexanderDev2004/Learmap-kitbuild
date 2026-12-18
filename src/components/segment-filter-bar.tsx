@@ -1,11 +1,18 @@
 import type * as React from "react";
 
+import {
+	buildSegmentChildren,
+	flattenSegmentTree,
+	ROOT_SEGMENT_KEY,
+} from "@/features/goal-map/lib/segment-tree";
 import { cn } from "@/lib/utils";
 
 interface SegmentPill {
 	id: string;
 	name: string;
 	color?: string | null;
+	/** Parent segment when segments are nested; omitted = root level. */
+	parentId?: string | null;
 }
 
 interface SegmentFilterBarProps {
@@ -21,9 +28,28 @@ interface SegmentFilterBarProps {
 }
 
 /**
+ * Number each pill by its position among its siblings ("1", "1.1", "2"), so a
+ * nested segment reads as a branch of its parent instead of a flat list.
+ */
+function buildLabels(segments: readonly SegmentPill[]): Map<string, string> {
+	const children = buildSegmentChildren(segments);
+	const labels = new Map<string, string>();
+	const walk = (list: readonly SegmentPill[], prefix: string) => {
+		list.forEach((segment, index) => {
+			const label = prefix ? `${prefix}.${index + 1}` : `${index + 1}`;
+			labels.set(segment.id, label);
+			walk(children.get(segment.id) ?? [], label);
+		});
+	};
+	walk(children.get(ROOT_SEGMENT_KEY) ?? [], "");
+	return labels;
+}
+
+/**
  * Pills above the concept-map canvas that choose which segments are visible.
  * Clicking a pill toggles it, so several segments can be shown at once. With no
- * pill selected the full map is visible and "Semua" is active.
+ * pill selected the full map is visible and "Semua" is active. Nested segments
+ * are indented under their parent; selecting a parent shows its whole subtree.
  */
 export function SegmentFilterBar({
 	segments,
@@ -36,18 +62,18 @@ export function SegmentFilterBar({
 }: SegmentFilterBarProps) {
 	const selected = new Set(selectedIds);
 	const hasSelection = segments.some((segment) => selected.has(segment.id));
+	const tree = flattenSegmentTree(segments);
+	const labels = buildLabels(segments);
 
 	return (
 		<div className="absolute top-3 left-1/2 z-20 flex max-w-[92%] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border bg-white/90 p-1.5 shadow-lg backdrop-blur-sm">
 			{leading}
-			{segments.map((segment, index) => {
+			{tree.map(({ segment, depth }) => {
 				const isSelected = selected.has(segment.id);
 				return (
 					<button
 						key={segment.id}
 						type="button"
-						onClick={() => onToggle(segment.id)}
-						aria-pressed={isSelected}
 						style={
 							isSelected && segment.color
 								? {
@@ -61,7 +87,10 @@ export function SegmentFilterBar({
 							isSelected
 								? "bg-primary text-primary-foreground"
 								: "text-muted-foreground hover:bg-muted",
+							depth > 0 && "ml-1",
 						)}
+						aria-pressed={isSelected}
+						onClick={() => onToggle(segment.id)}
 						title={segmentTitle}
 					>
 						<span
@@ -70,7 +99,7 @@ export function SegmentFilterBar({
 								backgroundColor: segment.color ?? "var(--muted-foreground)",
 							}}
 						/>
-						{index + 1}. {segment.name}
+						{labels.get(segment.id)}. {segment.name}
 					</button>
 				);
 			})}

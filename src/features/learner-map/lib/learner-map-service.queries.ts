@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { PerLinkDiagnosisSchema } from "@/features/analyzer/lib/analytics-service.shared";
+import { withEffectiveNodeIds } from "@/features/goal-map/lib/segment-tree";
 import { parseJson, roundToDecimals, safeParseJson } from "@/lib/utils";
 import { Database } from "@/server/db/client";
 import {
@@ -281,6 +282,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 					db
 						.select({
 							id: mapSegments.id,
+							parentId: mapSegments.parentId,
 							name: mapSegments.name,
 							orderIndex: mapSegments.orderIndex,
 							color: mapSegments.color,
@@ -296,14 +298,17 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 						)
 						.orderBy(asc(mapSegments.orderIndex))
 						.then((rows) =>
-							rows.map((row) => ({
-								id: row.id,
-								name: row.name,
-								orderIndex: row.orderIndex,
-								color: row.color,
-								nodeIds: Array.isArray(row.nodeIds) ? row.nodeIds : [],
-								configId: row.configId,
-							})),
+							withEffectiveNodeIds(
+								rows.map((row) => ({
+									id: row.id,
+									parentId: row.parentId,
+									name: row.name,
+									orderIndex: row.orderIndex,
+									color: row.color,
+									nodeIds: Array.isArray(row.nodeIds) ? row.nodeIds : [],
+									configId: row.configId,
+								})),
+							),
 						),
 				),
 			],
@@ -315,6 +320,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 	// configuration; Full gets none, so the editor shows the whole map.
 	type LearnerSegmentRow = {
 		id: string;
+		parentId: string | null;
 		name: string;
 		orderIndex: number;
 		color: string | null;

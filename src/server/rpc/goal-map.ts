@@ -296,6 +296,16 @@ export const saveSegmentRpc = createServerFn({ method: "POST" })
 				Effect.catchTags({
 					GoalMapNotFoundError: () => Rpc.notFound("Goal map"),
 					SegmentConfigNotFoundError: () => Rpc.notFound("Segment configuration"),
+					InvalidSegmentParentError: (e: { reason: string }) =>
+						Rpc.badRequest(
+							e.reason === "cycle"
+								? "Parent segment cannot live inside its own child"
+								: e.reason === "self"
+									? "A segment cannot be its own parent"
+									: e.reason === "config"
+										? "Parent segment belongs to another configuration"
+										: "Parent segment not found",
+						),
 				}),
 				Effect.catchAll(logAndReturnError("saveSegment")),
 				Effect.catchAllDefect(logAndReturnDefect("saveSegment")),

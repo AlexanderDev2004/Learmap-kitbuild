@@ -10,11 +10,17 @@ import { useNodeContext } from "../lib/node-context";
 
 const HANDLE_CLASSES = "!w-3 !h-3 !bg-background !border-2 !border-sky-500";
 
+type ConnectorNodeData = {
+	label: string;
+	/** True while the link is selected as part of a segment draft. */
+	segmentSelected?: boolean;
+};
+
 function ConnectorNodeComponent({
 	id,
 	data,
 	selected,
-}: Partial<NodeProps<Node<{ label: string }>>>) {
+}: Partial<NodeProps<Node<ConnectorNodeData>>>) {
 	const contextMenu = useAtomValue(contextMenuAtom);
 	const isActive = contextMenu?.nodeId === id;
 	const { deleteElements } = useReactFlow();
@@ -59,7 +65,12 @@ function ConnectorNodeComponent({
 					</button>
 				</div>
 			)}
-			<p className="text-sm font-medium leading-tight text-center w-full">
+			<p
+				className={cn(
+					"text-sm leading-tight text-center w-full",
+					data?.segmentSelected ? "font-bold" : "font-medium",
+				)}
+			>
 				{data?.label ?? "rel"}
 			</p>
 

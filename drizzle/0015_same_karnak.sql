@@ -1,0 +1,1 @@
+ALTER TABLE `map_segments` ADD `parent_id` text REFERENCES map_segments(id);

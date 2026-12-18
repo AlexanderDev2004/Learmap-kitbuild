@@ -101,6 +101,7 @@ export function LearnerMapEditor() {
 		() =>
 			(assignmentData?.segments ?? []) as Array<{
 				id: string;
+				parentId: string | null;
 				name: string;
 				orderIndex: number;
 				color?: string | null;

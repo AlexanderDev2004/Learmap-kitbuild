@@ -67,9 +67,17 @@ import {
 	buildConnectorEndpoints,
 	computeAutoLinkIds,
 	frameBoundsForNodes,
+	padFrameBounds,
 	resolveLinkIds,
+	unionFrameBounds,
 	type FrameBounds,
 } from "@/features/goal-map/lib/segment-draft";
+import {
+	buildSegmentChildren,
+	descendantSegmentIds,
+	directNodeIdsOf,
+	inheritedNodeIdsOf,
+} from "@/features/goal-map/lib/segment-tree";
 import {
 	DEFAULT_COLOR,
 	getColorByValue,
@@ -107,11 +115,14 @@ type SegmentDraftState = {
 	id: string | null;
 	name: string;
 	color: string;
+	/** Concepts this segment owns directly; children's concepts stay theirs. */
 	conceptIds: string[];
 	linkOverrides: Record<string, boolean>;
 	manualFrame: FrameBounds | null;
 	/** Free-form outline percentages; null keeps the draft rectangular. */
 	polygon: readonly FramePoint[] | null;
+	/** Parent for a new child segment; null drafts at the root level. */
+	parentId: string | null;
 };
 
 type PendingSegmentState = {
@@ -120,6 +131,7 @@ type PendingSegmentState = {
 	nodeIds: string[];
 	frameBounds: FrameBounds | null;
 	polygon: readonly FramePoint[] | null;
+	parentId: string | null;
 };
 
 type SegmentConflictState = {
@@ -214,6 +226,10 @@ export function GoalMapEditor() {
 	const [pendingSegments, setPendingSegments] = useState<PendingSegmentState[]>([]);
 	const [segmentConflict, setSegmentConflict] = useState<SegmentConflictState | null>(null);
 	const [savingSegments, setSavingSegments] = useState(false);
+	// Persisted segment frame boxes ({x,y,w,h} per segment id). Declared with
+	// the other segment state because the derived frame layout above the fold
+	// (draft and container bounds) already reads it.
+	const [frameBounds, setFrameBounds] = useState<Record<string, FrameBounds>>({});
 
 	// â”€â”€ Student review mode â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 	// Preview of exactly what the student sees in the learner-map editor: no
@@ -371,14 +387,45 @@ export function GoalMapEditor() {
 		() => buildConnectorEndpoints(stableNodes, stableEdges),
 		[stableNodes, stableEdges],
 	);
+	// Direct ownership only: a concept a child segment owns is inherited by
+	// its ancestors, so conflict checks must point at the segment the teacher
+	// actually placed it in.
 	const segmentOwnerByNodeId = useMemo(() => {
 		const owners = new Map<string, MapSegmentOutput>();
 		for (const segment of activeSegments) {
 			if (segmentDraft?.id && segment.id === segmentDraft.id) continue;
-			for (const nodeId of segment.nodeIds) owners.set(nodeId, segment);
+			for (const nodeId of directNodeIdsOf(activeSegments, segment.id)) {
+				owners.set(nodeId, segment);
+			}
 		}
 		return owners;
 	}, [activeSegments, segmentDraft?.id]);
+	// Concepts that reach the edited segment only through its children. They
+	// already belong to the segment, so the draft lists them read-only instead
+	// of claiming them a second time.
+	const draftInherited = useMemo(() => {
+		if (!segmentDraft?.id) return [];
+		const descendants = descendantSegmentIds(activeSegments, segmentDraft.id);
+		if (descendants.size === 0) return [];
+		const ownerNameByNodeId = new Map<string, string>();
+		for (const segment of activeSegments) {
+			if (!descendants.has(segment.id)) continue;
+			for (const nodeId of directNodeIdsOf(activeSegments, segment.id)) {
+				ownerNameByNodeId.set(nodeId, segment.name);
+			}
+		}
+		return [...inheritedNodeIdsOf(activeSegments, segmentDraft.id)].map((nodeId) => ({
+			nodeId,
+			sourceName: ownerNameByNodeId.get(nodeId) ?? "",
+		}));
+	}, [activeSegments, segmentDraft?.id]);
+	const draftHasChildren = useMemo(
+		() =>
+			segmentDraft?.id
+				? (buildSegmentChildren(activeSegments).get(segmentDraft.id)?.length ?? 0) > 0
+				: false,
+		[activeSegments, segmentDraft?.id],
+	);
 	const autoDraftLinkIds = useMemo(
 		() => computeAutoLinkIds(segmentDraft?.conceptIds ?? [], connectorEndpoints),
 		[segmentDraft?.conceptIds, connectorEndpoints],
@@ -391,13 +438,83 @@ export function GoalMapEditor() {
 		() => [...(segmentDraft?.conceptIds ?? []), ...draftLinkIds],
 		[segmentDraft?.conceptIds, draftLinkIds],
 	);
+	// Resolved frame box per segment. A leaf keeps its stored (or auto-fit)
+	// box; a container with children derives its box from the subtree so the
+	// parent frame always wraps the frames inside it — which also makes the
+	// container non-draggable, since moving it would fight its children.
+	const segmentBoundsById = useMemo(() => {
+		const list = activeSegments;
+		const resolved = new Map<string, FrameBounds | null>();
+		const children = buildSegmentChildren(list);
+		const directById = new Map(
+			list.map((segment) => [segment.id, directNodeIdsOf(list, segment.id)]),
+		);
+		const rfNodes = getNodes();
+		const nodeRect = (nodeId: string): FrameBounds | null => {
+			const node = stableNodes.find((candidate) => candidate.id === nodeId);
+			if (!node || node.parentId) return null;
+			const rfNode = rfNodes.find((candidate) => candidate.id === nodeId);
+			return {
+				x: node.position.x,
+				y: node.position.y,
+				w: rfNode?.measured?.width ?? 150,
+				h: rfNode?.measured?.height ?? 60,
+			};
+		};
+		const resolve = (segment: MapSegmentOutput, seen: Set<string>): FrameBounds | null => {
+			const cached = resolved.get(segment.id);
+			if (cached !== undefined) return cached;
+			if (seen.has(segment.id)) return null;
+			seen.add(segment.id);
+			const kids = children.get(segment.id) ?? [];
+			const ownRects = (directById.get(segment.id) ?? [])
+				.map(nodeRect)
+				.filter((rect): rect is FrameBounds => rect !== null);
+			let box: FrameBounds | null;
+			if (kids.length > 0) {
+				const boxes: FrameBounds[] = [];
+				for (const kid of kids) {
+					const kidBox = resolve(kid, seen);
+					if (kidBox) boxes.push(kidBox);
+				}
+				boxes.push(...ownRects);
+				box = padFrameBounds(unionFrameBounds(boxes));
+			} else {
+				box =
+					frameBounds[segment.id] ??
+					(ownRects.length > 0 ? padFrameBounds(unionFrameBounds(ownRects)) : null);
+			}
+			resolved.set(segment.id, box);
+			return box;
+		};
+		for (const segment of list) resolve(segment, new Set());
+		return resolved;
+	}, [activeSegments, frameBounds, stableNodes, getNodes]);
 	const draftFrameBounds = useMemo(() => {
 		if (!segmentDraft) return null;
-		if (segmentDraft.manualFrame) return segmentDraft.manualFrame;
-		if (draftNodeIds.length === 0) return null;
-		return frameBoundsForNodes(draftNodeIds, getNodes(), 28, 28);
-	}, [segmentDraft, draftNodeIds, getNodes]);
-	const draftSelectedNodeIds = useMemo(() => new Set(draftNodeIds), [draftNodeIds]);
+		const ownBounds =
+			segmentDraft.manualFrame ??
+			(draftNodeIds.length > 0
+				? frameBoundsForNodes(draftNodeIds, getNodes(), 28, 28)
+				: null);
+		// A draft whose segment already has children must wrap their frames as
+		// well, otherwise the saved box would cut the subtree in half.
+		if (segmentDraft.id) {
+			const childBoxes = (buildSegmentChildren(activeSegments).get(segmentDraft.id) ?? [])
+				.map((child) => segmentBoundsById.get(child.id))
+				.filter((box): box is FrameBounds => box != null);
+			if (childBoxes.length > 0) {
+				return padFrameBounds(
+					unionFrameBounds(ownBounds ? [...childBoxes, ownBounds] : childBoxes),
+				);
+			}
+		}
+		return ownBounds;
+	}, [segmentDraft, draftNodeIds, segmentBoundsById, activeSegments, getNodes]);
+	const draftSelectedNodeIds = useMemo(
+		() => new Set([...draftNodeIds, ...draftInherited.map((item) => item.nodeId)]),
+		[draftNodeIds, draftInherited],
+	);
 	const segmentNodeLabel = useCallback(
 		(nodeId: string) => {
 			const node = stableNodes.find((candidate) => candidate.id === nodeId);
@@ -455,7 +572,7 @@ export function GoalMapEditor() {
 				configId: segment.configId,
 				orderIndex: segment.orderIndex,
 				color: segment.color ?? undefined,
-				nodeIds: segment.nodeIds,
+				nodeIds: directNodeIdsOf(segments ?? [], segment.id),
 				frameBounds: bounds,
 			});
 		},
@@ -508,7 +625,7 @@ export function GoalMapEditor() {
 				configId: segment.configId,
 				orderIndex: segment.orderIndex,
 				color: segment.color ?? undefined,
-				nodeIds: segment.nodeIds,
+				nodeIds: directNodeIdsOf(segments ?? [], segment.id),
 				frameBounds: nextBounds,
 				framePolygon: next.points,
 			});
@@ -872,7 +989,6 @@ export function GoalMapEditor() {
 	// (persisted when the teacher drags/resizes the frame); when none are
 	// stored the box auto-fits to its member nodes. Frames are synthetic —
 	// they are never written into the saved map JSON.
-	const [frameBounds, setFrameBounds] = useState<Record<string, FrameBounds>>({});
 	// Live outlines while a vertex is being dragged; cleared once the server
 	// returns the same polygon so saved data becomes the source of truth again.
 	const [polygonOverrides, setPolygonOverrides] = useState<Record<string, FramePoint[]>>({});
@@ -923,47 +1039,33 @@ export function GoalMapEditor() {
 	const segmentFrameNodes = useMemo(() => {
 		const list = activeSegments;
 		if (list.length === 0) return [];
-		const rfNodes = getNodes();
-		const measured = (id: string) => {
-			const rfNode = rfNodes.find((n) => n.id === id);
-			return { w: rfNode?.measured?.width ?? 150, h: rfNode?.measured?.height ?? 60 };
-		};
-		const PADDING = 28;
-		const layout = list.map((segment) => {
-			const stored = frameBounds[segment.id];
-			if (stored) {
-				return {
+		const children = buildSegmentChildren(list);
+		const layout = list.flatMap((segment) => {
+			const bounds = segmentBoundsById.get(segment.id);
+			if (!bounds) return [];
+			return [
+				{
 					segment,
-					position: { x: stored.x, y: stored.y },
-					style: { width: stored.w, height: stored.h },
-				};
-			}
-			const members = segment.nodeIds
-				.map((id) => stableNodes.find((n) => n.id === id))
-				.filter((n): n is Node => !!n && !n.parentId);
-			if (members.length === 0) return null;
-			const minX = Math.min(...members.map((n) => n.position.x));
-			const minY = Math.min(...members.map((n) => n.position.y));
-			const maxX = Math.max(...members.map((n) => n.position.x + measured(n.id).w));
-			const maxY = Math.max(...members.map((n) => n.position.y + measured(n.id).h));
-			return {
-				segment,
-				position: { x: minX - PADDING, y: minY - PADDING },
-				style: { width: maxX - minX + PADDING * 2, height: maxY - minY + PADDING * 2 + 28 },
-			};
+					position: { x: bounds.x, y: bounds.y },
+					style: { width: bounds.w, height: bounds.h },
+					// A container's box is derived from its subtree, so moving or
+					// reshaping it would immediately fight the frames inside.
+					container: (children.get(segment.id) ?? []).length > 0,
+				},
+			];
 		});
-		const placed = layout.filter((l) => l !== null);
 		// Overlapping frames (the two models segment the same concepts) would
 		// stack their header chips on the same line; push colliding chips up.
 		const headerOffsets = assignHeaderOffsets(
-			placed.map((l) => ({
+			layout.map((l) => ({
 				x: l.position.x,
 				y: l.position.y,
 				width: l.style.width,
 				height: l.style.height,
 			})),
 		);
-		return placed.map(({ segment, position, style }, placedIndex) => {
+		return layout.map(({ segment, position, style, container }, placedIndex) => {
+			const childCount = descendantSegmentIds(list, segment.id).size;
 			const frameNode = {
 				id: `segment-frame-${segment.id}`,
 				type: "segmentFrame",
@@ -988,26 +1090,33 @@ export function GoalMapEditor() {
 						segment.color ??
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
 					headerOffset: headerOffsets[placedIndex],
-					polygon: polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined,
+					polygon: container
+						? undefined
+						: (polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined),
+					locked: container,
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
+						const suffix =
+							childCount > 0
+								? ` and its ${childCount} sub-segment${childCount > 1 ? "s" : ""}`
+								: "";
 						if (
 							!window.confirm(
-								`Delete segment "${segmentName}"? Its nodes stay on the map.`,
+								`Delete segment "${segmentName}"${suffix}? Its nodes stay on the map.`,
 							)
 						)
 							return;
 						deleteFrameMutationRef.current.mutate({ id: segment.id });
 					},
 				},
-				draggable: true,
+				draggable: !container,
 				selectable: true,
 				deletable: false,
 				connectable: false,
 			} as Node;
 			return frameNode;
 		});
-	}, [activeSegments, frameBounds, polygonOverrides, stableNodes, getNodes, selectedIdSet]);
+	}, [activeSegments, segmentBoundsById, polygonOverrides, selectedIdSet]);
 
 	// Selected Pen-drawn frames expose free-form vertex handles. When a segment
 	// draft is active its own outline takes over (the saved frame is hidden).
@@ -1022,6 +1131,7 @@ export function GoalMapEditor() {
 			if (!points || points.length < 3) return [];
 			const node = segmentFrameNodes.find((candidate) => candidate.id === id);
 			if (!node) return [];
+			if ((node.data as { locked?: boolean } | undefined)?.locked) return [];
 			const bounds: FrameBounds = {
 				x: node.position.x,
 				y: node.position.y,
@@ -1082,15 +1192,16 @@ export function GoalMapEditor() {
 			data: {
 				label: segmentDraft.name.trim() || "Segmen baru",
 				color: segmentDraft.color,
-				showResizer: true,
-				polygon: segmentDraft.polygon ?? undefined,
+				showResizer: !draftHasChildren,
+				locked: draftHasChildren,
+				polygon: draftHasChildren ? undefined : (segmentDraft.polygon ?? undefined),
 			},
-			draggable: true,
+			draggable: !draftHasChildren,
 			selectable: false,
 			deletable: false,
 			connectable: false,
 		} as Node;
-	}, [segmentDraft, draftFrameBounds]);
+	}, [segmentDraft, draftFrameBounds, draftHasChildren]);
 
 	const canvasNodes = useMemo(() => {
 		// Review mode renders exactly the student's view: segment frames are
@@ -1106,9 +1217,11 @@ export function GoalMapEditor() {
 					const draftSelected = draftSelectedNodeIds.has(n.id);
 					return {
 						...n,
-						// Draft membership is rendered as an outline, not React Flow
-						// selection. Keeping it out of React Flow's selection state avoids
-						// a controlled select/deselect loop when the draft closes.
+						// Draft membership is rendered as an outline + bold label, not
+						// React Flow selection. Keeping it out of React Flow's selection
+						// state avoids a controlled select/deselect loop when the draft
+						// closes.
+						data: draftSelected ? { ...n.data, segmentSelected: true } : n.data,
 						selected: false,
 						selectable: false,
 						style: draftSelected
@@ -1153,11 +1266,23 @@ export function GoalMapEditor() {
 		}
 		if (segmentDraft) {
 			// Draft membership is the only selection that matters while adding a
-			// segment, so a connection click only toggles its link.
-			return stableEdges.map((edge) => ({ ...edge, selected: false, selectable: false }));
+			// segment, so a connection click only toggles its link. Links chosen
+			// for the segment (both their label node and connection lines) render
+			// bold so the teacher can see exactly what will be saved.
+			const includedLinkIds = new Set(draftLinkIds);
+			return stableEdges.map((edge) => {
+				const included =
+					includedLinkIds.has(edge.source) || includedLinkIds.has(edge.target);
+				return {
+					...edge,
+					selected: false,
+					selectable: false,
+					style: included ? { ...edge.style, strokeWidth: 5 } : edge.style,
+				};
+			});
 		}
 		return stableEdges;
-	}, [stableEdges, reviewMode, reviewHiddenIds, segmentDraft]);
+	}, [stableEdges, reviewMode, reviewHiddenIds, segmentDraft, draftLinkIds]);
 
 	// Follow the same behavior as the student editor: fit the viewport to the
 	// visible segments whenever Review starts, the selection changes, or the
@@ -1205,7 +1330,7 @@ export function GoalMapEditor() {
 					configId: segment.configId,
 					orderIndex: segment.orderIndex,
 					color: typeof data.color === "string" ? data.color : (segment.color ?? null),
-					nodeIds: [...segment.nodeIds],
+					nodeIds: directNodeIdsOf(segments ?? [], segment.id),
 				});
 				return;
 			}
@@ -1219,22 +1344,26 @@ export function GoalMapEditor() {
 		[stableNodes, send, segments, saveSegmentMutation, goalMapId],
 	);
 
-	const startSegmentDraft = useCallback(() => {
-		if (!activeConfig) return;
-		const index = activeSegments.length + pendingSegments.length;
-		setSegmentDraft({
-			id: null,
-			name: `Segmen ${index + 1}`,
-			color: SEGMENT_COLOR_PALETTE[index % SEGMENT_COLOR_PALETTE.length],
-			conceptIds: [],
-			linkOverrides: {},
-			manualFrame: null,
-			polygon: null,
-		});
-		setSegmentConflict(null);
-		setSelectedIdSet(new Set());
-		setSegmentPanelOpen(true);
-	}, [activeConfig, activeSegments.length, pendingSegments.length]);
+	const startSegmentDraft = useCallback(
+		(parentId: string | null = null) => {
+			if (!activeConfig) return;
+			const index = activeSegments.length + pendingSegments.length;
+			setSegmentDraft({
+				id: null,
+				name: `Segmen ${index + 1}`,
+				color: SEGMENT_COLOR_PALETTE[index % SEGMENT_COLOR_PALETTE.length],
+				conceptIds: [],
+				linkOverrides: {},
+				manualFrame: null,
+				polygon: null,
+				parentId,
+			});
+			setSegmentConflict(null);
+			setSelectedIdSet(new Set());
+			setSegmentPanelOpen(true);
+		},
+		[activeConfig, activeSegments.length, pendingSegments.length],
+	);
 
 	const cancelSegmentDraft = useCallback(() => {
 		setSegmentDraft(null);
@@ -1292,12 +1421,34 @@ export function GoalMapEditor() {
 			}
 			const owner = segmentOwnerByNodeId.get(nodeId);
 			if (owner) {
-				setSegmentConflict({
-					nodeId,
-					segmentId: owner.id,
-					segmentName: owner.name,
-				});
-				return;
+				if (segmentDraft.id) {
+					const draftId = segmentDraft.id;
+					// Owned by a descendant: the concept already reaches this
+					// segment through the tree, so picking it again would only
+					// steal it from the child.
+					if (descendantSegmentIds(activeSegments, draftId).has(owner.id)) {
+						toast.info(`Sudah termasuk lewat segmen "${owner.name}"`);
+						return;
+					}
+					// Owned by an ancestor: claiming it keeps the ancestor's
+					// membership intact, because the ancestor still reaches it
+					// through this segment — no confirmation needed.
+					if (!descendantSegmentIds(activeSegments, owner.id).has(draftId)) {
+						setSegmentConflict({
+							nodeId,
+							segmentId: owner.id,
+							segmentName: owner.name,
+						});
+						return;
+					}
+				} else {
+					setSegmentConflict({
+						nodeId,
+						segmentId: owner.id,
+						segmentName: owner.name,
+					});
+					return;
+				}
 			}
 			setSegmentDraft((prev) =>
 				prev
@@ -1310,7 +1461,7 @@ export function GoalMapEditor() {
 			);
 			setSegmentConflict(null);
 		},
-		[segmentDraft, segmentOwnerByNodeId, removeDraftConcept, pendingSegments],
+		[segmentDraft, segmentOwnerByNodeId, removeDraftConcept, pendingSegments, activeSegments],
 	);
 
 	const toggleDraftLink = useCallback(
@@ -1344,6 +1495,28 @@ export function GoalMapEditor() {
 			);
 		},
 		[segmentDraft, connectorEndpoints, draftLinkIds],
+	);
+
+	const editDraftComponent = useCallback(
+		(nodeId: string) => {
+			const node = stableNodes.find((candidate) => candidate.id === nodeId);
+			if (!node) return;
+			const data = node.data as { label?: unknown; color?: unknown } | undefined;
+			const label = typeof data?.label === "string" ? data.label : "";
+			if (node.type === "text") {
+				setEditNode({
+					id: node.id,
+					type: "text",
+					label,
+					color: typeof data?.color === "string" ? data.color : "amber",
+				});
+				return;
+			}
+			if (node.type === "connector") {
+				setEditNode({ id: node.id, type: "connector", label });
+			}
+		},
+		[stableNodes, setEditNode],
 	);
 
 	const removeDraftLink = useCallback((nodeId: string) => {
@@ -1408,6 +1581,7 @@ export function GoalMapEditor() {
 				nodeIds: [...draftNodeIds],
 				frameBounds: draftFrameBounds,
 				polygon: segmentDraft.polygon,
+				parentId: segmentDraft.parentId,
 			},
 		]);
 		setSegmentDraft(null);
@@ -1419,11 +1593,15 @@ export function GoalMapEditor() {
 			const textIds = new Set(
 				stableNodes.filter((node) => node.type === "text").map((node) => node.id),
 			);
-			const conceptIds = segment.nodeIds.filter((nodeId) => textIds.has(nodeId));
+			// Direct ownership only: concepts a child segment owns are inherited
+			// by this one and stay with the child (shown read-only instead of
+			// being claimed a second time).
+			const directIds = directNodeIdsOf(activeSegments, segment.id);
+			const conceptIds = directIds.filter((nodeId) => textIds.has(nodeId));
 			const overrides: Record<string, boolean> = {};
 			// Preserve exactly which connectors this segment already owns, even
 			// when one endpoint is no longer selected or the link is unconnected.
-			for (const nodeId of segment.nodeIds) {
+			for (const nodeId of directIds) {
 				if (stableNodes.some((node) => node.id === nodeId && node.type === "connector")) {
 					overrides[nodeId] = true;
 				}
@@ -1440,22 +1618,29 @@ export function GoalMapEditor() {
 				linkOverrides: overrides,
 				manualFrame: segment.frameBounds,
 				polygon: segment.framePolygon,
+				parentId: segment.parentId,
 			});
 			setSegmentConflict(null);
 			setSegmentPanelOpen(true);
 		},
-		[stableNodes],
+		[stableNodes, activeSegments],
 	);
 
 	const deleteSegmentFromPanel = useCallback(
 		(segment: MapSegmentOutput) => {
-			if (!window.confirm(`Hapus segmen "${segment.name}"? Konsepnya tetap ada di peta.`)) {
+			const childCount = descendantSegmentIds(activeSegments, segment.id).size;
+			const suffix = childCount > 0 ? ` beserta ${childCount} sub-segmen di dalamnya` : "";
+			if (
+				!window.confirm(
+					`Hapus segmen "${segment.name}"${suffix}? Konsepnya tetap ada di peta.`,
+				)
+			) {
 				return;
 			}
 			if (segmentDraft?.id === segment.id) cancelSegmentDraft();
 			deleteFrameMutation.mutate({ id: segment.id });
 		},
-		[segmentDraft?.id, cancelSegmentDraft, deleteFrameMutation],
+		[activeSegments, segmentDraft?.id, cancelSegmentDraft, deleteFrameMutation],
 	);
 
 	const focusSegment = useCallback(
@@ -1474,9 +1659,14 @@ export function GoalMapEditor() {
 
 	const reorderSegment = useCallback(
 		async (segment: MapSegmentOutput, direction: "up" | "down") => {
-			const sorted = [...activeSegments].sort((a, b) => a.orderIndex - b.orderIndex);
-			const index = sorted.findIndex((item) => item.id === segment.id);
-			const neighbor = sorted[index + (direction === "up" ? -1 : 1)];
+			// Order is per level: swapping a segment with a root would silently
+			// reorder a list the tree view no longer shows that way.
+			const parentId = segment.parentId ?? null;
+			const siblings = activeSegments
+				.filter((item) => (item.parentId ?? null) === parentId)
+				.sort((a, b) => a.orderIndex - b.orderIndex);
+			const index = siblings.findIndex((item) => item.id === segment.id);
+			const neighbor = siblings[index + (direction === "up" ? -1 : 1)];
 			if (index < 0 || !neighbor) return;
 
 			setSavingSegments(true);
@@ -1489,7 +1679,8 @@ export function GoalMapEditor() {
 						configId: segment.configId,
 						orderIndex: neighbor.orderIndex,
 						color: segment.color ?? undefined,
-						nodeIds: [...segment.nodeIds],
+						parentId,
+						nodeIds: directNodeIdsOf(activeSegments, segment.id),
 					}),
 					saveSegmentsMutation.mutateAsync({
 						goalMapId,
@@ -1498,7 +1689,8 @@ export function GoalMapEditor() {
 						configId: neighbor.configId,
 						orderIndex: segment.orderIndex,
 						color: neighbor.color ?? undefined,
-						nodeIds: [...neighbor.nodeIds],
+						parentId: neighbor.parentId ?? null,
+						nodeIds: directNodeIdsOf(activeSegments, neighbor.id),
 					}),
 				]);
 				if (results.some((result) => isError(result))) return;
@@ -1527,6 +1719,7 @@ export function GoalMapEditor() {
 			name: string;
 			color: string;
 			orderIndex: number;
+			parentId: string | null;
 			nodeIds: string[];
 			frameBounds: FrameBounds | null;
 			framePolygon: readonly FramePoint[] | null;
@@ -1537,13 +1730,14 @@ export function GoalMapEditor() {
 				name: item.name,
 				color: item.color,
 				orderIndex: activeSegments.length + index,
+				parentId: item.parentId,
 				nodeIds: item.nodeIds,
 				frameBounds: item.frameBounds,
 				framePolygon: item.polygon,
 			});
 		});
 
-		if (segmentDraft && draftNodeIds.length > 0) {
+		if (segmentDraft && (draftNodeIds.length > 0 || draftHasChildren)) {
 			const existing = segmentDraft.id
 				? activeSegments.find((segment) => segment.id === segmentDraft.id)
 				: null;
@@ -1552,6 +1746,7 @@ export function GoalMapEditor() {
 				name: segmentDraft.name.trim(),
 				color: segmentDraft.color,
 				orderIndex: existing?.orderIndex ?? activeSegments.length + pendingSegments.length,
+				parentId: segmentDraft.parentId,
 				nodeIds: [...draftNodeIds],
 				frameBounds: draftFrameBounds,
 				framePolygon: segmentDraft.polygon,
@@ -1572,6 +1767,7 @@ export function GoalMapEditor() {
 					name: item.name,
 					configId: activeConfig.id,
 					orderIndex: item.orderIndex,
+					parentId: item.parentId,
 					color: item.color,
 					nodeIds: item.nodeIds,
 					frameBounds: item.frameBounds,
@@ -1593,6 +1789,7 @@ export function GoalMapEditor() {
 	}, [
 		activeConfig,
 		segmentDraft,
+		draftHasChildren,
 		pendingSegments,
 		activeSegments,
 		draftNodeIds,
@@ -2418,20 +2615,31 @@ export function GoalMapEditor() {
 										color: segmentDraft.color,
 										conceptIds: segmentDraft.conceptIds,
 										linkIds: [...draftLinkIds],
+										parentId: segmentDraft.parentId,
+										parentName: segmentDraft.parentId
+											? (activeSegments.find(
+													(segment) =>
+														segment.id === segmentDraft.parentId,
+												)?.name ?? null)
+											: null,
+										hasChildren: draftHasChildren,
 									}
 								: null
 						}
+						draftInherited={draftInherited}
 						pending={pendingSegmentView}
 						conflict={segmentConflictView}
 						saving={savingSegments}
 						onClose={closeSegmentPanel}
 						onOpenAdvanced={() => setSegmentsOpen(true)}
-						onStartDraft={startSegmentDraft}
+						onStartDraft={() => startSegmentDraft(null)}
+						onAddChildSegment={(segment) => startSegmentDraft(segment.id)}
 						onCancelDraft={cancelSegmentDraft}
 						onDraftNameChange={changeDraftName}
 						onDraftColorChange={changeDraftColor}
 						onRemoveConcept={removeDraftConcept}
 						onRemoveLink={removeDraftLink}
+						onEditComponent={editDraftComponent}
 						onResolveConflict={resolveSegmentConflict}
 						onAddPending={addPendingSegment}
 						onSave={savePanelSegments}

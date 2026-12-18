@@ -114,6 +114,8 @@ const COLOR_CLASSES: Record<string, { ring: string; text: string; bg: string; bo
 type TextNodeData = {
 	label: string;
 	color?: string;
+	/** True while the node is selected as part of a segment draft. */
+	segmentSelected?: boolean;
 };
 
 function getColorClasses(data?: TextNodeData) {
@@ -175,7 +177,12 @@ function TextNodeComponent({ id, data, selected }: Partial<NodeProps<Node<TextNo
 					</button>
 				</div>
 			)}
-			<p className="text-sm font-medium leading-tight text-center flex items-center justify-center">
+			<p
+				className={cn(
+					"text-sm leading-tight text-center flex items-center justify-center",
+					data?.segmentSelected ? "font-bold" : "font-medium",
+				)}
+			>
 				{data?.label ?? "Text"}
 			</p>
 			{/* Connection handles - both source type for ConnectionMode.Loose */}

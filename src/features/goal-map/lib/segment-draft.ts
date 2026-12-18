@@ -147,15 +147,30 @@ export function frameBoundsForNodes(
 		return { x: position.x, y: position.y, w: size.w, h: size.h };
 	});
 
-	const minX = Math.min(...rects.map((rect) => rect.x));
-	const minY = Math.min(...rects.map((rect) => rect.y));
-	const maxX = Math.max(...rects.map((rect) => rect.x + rect.w));
-	const maxY = Math.max(...rects.map((rect) => rect.y + rect.h));
+	return padFrameBounds(unionFrameBounds(rects), padding, header);
+}
 
+/** Smallest box containing every given box. */
+export function unionFrameBounds(boxes: readonly FrameBounds[]): FrameBounds | null {
+	if (boxes.length === 0) return null;
+	const minX = Math.min(...boxes.map((box) => box.x));
+	const minY = Math.min(...boxes.map((box) => box.y));
+	const maxX = Math.max(...boxes.map((box) => box.x + box.w));
+	const maxY = Math.max(...boxes.map((box) => box.y + box.h));
+	return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+/** Grow a box so a frame (and its header row) fits around it. */
+export function padFrameBounds(
+	box: FrameBounds | null,
+	padding = 28,
+	header = 28,
+): FrameBounds | null {
+	if (!box) return null;
 	return {
-		x: minX - padding,
-		y: minY - padding,
-		w: maxX - minX + padding * 2,
-		h: maxY - minY + padding * 2 + header,
+		x: box.x - padding,
+		y: box.y - padding,
+		w: box.w + padding * 2,
+		h: box.h + padding * 2 + header,
 	};
 }

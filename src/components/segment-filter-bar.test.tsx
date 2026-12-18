@@ -57,6 +57,26 @@ describe("SegmentFilterBar", () => {
 		);
 	});
 
+	it("menampilkan segmen anak dengan nomor bertingkat", () => {
+		render(
+			<SegmentFilterBar
+				segments={[
+					{ id: "a", name: "Dasar", color: "#dc2626" },
+					{ id: "a1", parentId: "a", name: "Dasar 1", color: "#2563eb" },
+					{ id: "b", name: "Lanjut", color: "#d97706" },
+				]}
+				selectedIds={[]}
+				onToggle={vi.fn<() => void>()}
+				onSelectAll={vi.fn<() => void>()}
+				segmentTitle="Add or remove this segment"
+			/>,
+		);
+
+		expect(screen.getByRole("button", { name: "1. Dasar" })).not.toBeNull();
+		expect(screen.getByRole("button", { name: "1.1. Dasar 1" })).not.toBeNull();
+		expect(screen.getByRole("button", { name: "2. Lanjut" })).not.toBeNull();
+	});
+
 	it("menampilkan kontrol tambahan sebelum pill segmen", () => {
 		render(<Fixture leading={<span>Konfigurasi</span>} />);
 

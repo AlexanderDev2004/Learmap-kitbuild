@@ -1,6 +1,12 @@
 import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
+import {
+	descendantSegmentIds,
+	sortParentsFirst,
+	validateParent,
+	withEffectiveNodeIds,
+} from "@/features/goal-map/lib/segment-tree";
 import { computeDepthSegments } from "@/features/goal-map/lib/segmentation";
 import { GoalMapNotFoundError } from "@/lib/errors";
 import { NonEmpty } from "@/lib/validation-schemas";
@@ -42,10 +48,19 @@ export const SaveSegmentInput = Schema.Struct({
 	// Optional group color as a hex string (e.g. "#2563eb").
 	color: Schema.optional(Schema.Union(Schema.Null, NonEmpty("Segment color"))),
 	nodeIds: Schema.Array(Schema.String),
+	// Nested-segment parent inside the same configuration. Omitted = keep the
+	// stored parent (frame drags and renames must not flatten the tree), null =
+	// move the segment to the root level.
+	parentId: Schema.optional(Schema.Union(Schema.Null, NonEmpty("Parent segment"))),
 	frameBounds: Schema.optional(Schema.Union(Schema.Null, FrameBoundsInput)),
 	framePolygon: Schema.optional(Schema.Union(Schema.Null, FramePolygonInput)),
 });
 export type SaveSegmentInput = typeof SaveSegmentInput.Type;
+
+/** The chosen parent segment is unusable: missing, elsewhere, or cyclic. */
+export class InvalidSegmentParentError extends Data.TaggedError("InvalidSegmentParentError")<{
+	reason: "missing" | "self" | "cycle" | "config";
+}> {}
 
 export class SegmentConfigNotFoundError extends Data.TaggedError("SegmentConfigNotFoundError")<{
 	configId: string;
@@ -89,9 +104,12 @@ export type MapSegmentOutput = {
 	id: string;
 	goalMapId: string;
 	configId: string;
+	/** Parent segment in the same configuration; null = root segment. */
+	parentId: string | null;
 	name: string;
 	orderIndex: number;
 	color: string | null;
+	/** Effective membership: direct concepts plus everything descendants own. */
 	nodeIds: string[];
 	frameBounds: FrameBoundsInput | null;
 	framePolygon: FramePolygonInput | null;
@@ -287,11 +305,19 @@ export const duplicateSegmentConfig = Effect.fn("duplicateSegmentConfig")(functi
 		.returning({ id: segmentConfigs.id });
 
 	if (segments.length > 0) {
+		// New ids for every row, and parents inserted before their children so
+		// the remapped parent_id always points at a row that already exists.
+		const idMap = new Map(segments.map((segment) => [segment.id, crypto.randomUUID()]));
+		const rowsById = new Map(segments.map((segment) => [segment.id, segment]));
+		const ordered = sortParentsFirst(segments.map(treeItem))
+			.map((item) => rowsById.get(item.id))
+			.filter((row): row is SegmentRow => Boolean(row));
 		yield* db.insert(mapSegments).values(
-			segments.map((segment) => ({
-				id: crypto.randomUUID(),
+			ordered.map((segment) => ({
+				id: idMap.get(segment.id) ?? crypto.randomUUID(),
 				goalMapId: input.goalMapId,
 				configId: created.id,
+				parentId: segment.parentId ? (idMap.get(segment.parentId) ?? null) : null,
 				name: segment.name,
 				orderIndex: segment.orderIndex,
 				color: segment.color,
@@ -353,11 +379,19 @@ export const copyGoalMapSegments = Effect.fn("copyGoalMapSegments")(function* (
 		.orderBy(asc(mapSegments.orderIndex), asc(mapSegments.createdAt));
 
 	if (sourceSegments.length > 0) {
+		// The copy is a new tree: every parent id is remapped, and parents are
+		// inserted before their children.
+		const idMap = new Map(sourceSegments.map((segment) => [segment.id, crypto.randomUUID()]));
+		const rowsById = new Map(sourceSegments.map((segment) => [segment.id, segment]));
+		const ordered = sortParentsFirst(sourceSegments.map(treeItem))
+			.map((item) => rowsById.get(item.id))
+			.filter((row): row is SegmentRow => Boolean(row));
 		yield* db.insert(mapSegments).values(
-			sourceSegments.map((segment) => ({
-				id: crypto.randomUUID(),
+			ordered.map((segment) => ({
+				id: idMap.get(segment.id) ?? crypto.randomUUID(),
 				goalMapId: targetGoalMapId,
 				configId: segment.configId ? (configIdMap.get(segment.configId) ?? null) : null,
+				parentId: segment.parentId ? (idMap.get(segment.parentId) ?? null) : null,
 				name: segment.name,
 				orderIndex: segment.orderIndex,
 				color: segment.color,
@@ -417,12 +451,16 @@ export const deleteSegmentConfig = Effect.fn("deleteSegmentConfig")(function* (
 /**
  * One concept belongs to at most one segment of a configuration. Saving a
  * segment removes its concepts from the configuration's other segments.
+ * Segments in `keepOwnerIds` (the saved segment itself and its descendants)
+ * keep what they own: a descendant's concepts already reach the parent through
+ * the tree, so the parent must not steal them back.
  */
 const claimConcepts = (
 	goalMapId: string,
 	configId: string,
 	segmentId: string,
 	nodeIds: readonly string[],
+	keepOwnerIds: ReadonlySet<string>,
 ) =>
 	Effect.gen(function* () {
 		if (nodeIds.length === 0) return;
@@ -440,6 +478,7 @@ const claimConcepts = (
 			);
 
 		for (const sibling of siblings) {
+			if (keepOwnerIds.has(sibling.id)) continue;
 			const current = Array.isArray(sibling.nodeIds) ? sibling.nodeIds : [];
 			const next = current.filter((id) => !nodeIds.includes(id));
 			if (next.length !== current.length) {
@@ -478,6 +517,17 @@ function toFramePolygon(value: unknown): FramePolygonInput | null {
 	return points.length >= 3 ? points : null;
 }
 
+type SegmentRow = typeof mapSegments.$inferSelect;
+
+/** Row as a tree item so the shared segment-tree helpers can read it. */
+const treeItem = (row: SegmentRow) => ({
+	id: row.id,
+	parentId: row.parentId,
+	configId: row.configId,
+	orderIndex: row.orderIndex,
+	nodeIds: Array.isArray(row.nodeIds) ? (row.nodeIds as string[]) : [],
+});
+
 export const listSegments = Effect.fn("listSegments")(function* (input: ListSegmentsInput) {
 	const db = yield* Database;
 	const rows = yield* db
@@ -486,7 +536,7 @@ export const listSegments = Effect.fn("listSegments")(function* (input: ListSegm
 		.where(and(eq(mapSegments.goalMapId, input.goalMapId), isNull(mapSegments.deletedAt)))
 		.orderBy(asc(mapSegments.orderIndex), asc(mapSegments.createdAt));
 
-	return rows.flatMap((row) => {
+	const flat = rows.flatMap((row) => {
 		// Rows restored from before configurations may lack one; they are never
 		// part of a visible design.
 		if (!row.configId) return [];
@@ -495,6 +545,7 @@ export const listSegments = Effect.fn("listSegments")(function* (input: ListSegm
 				id: row.id,
 				goalMapId: row.goalMapId,
 				configId: row.configId,
+				parentId: row.parentId ?? null,
 				name: row.name,
 				orderIndex: row.orderIndex,
 				color: row.color,
@@ -509,6 +560,16 @@ export const listSegments = Effect.fn("listSegments")(function* (input: ListSegm
 			},
 		];
 	});
+
+	// The stored column holds direct ownership; consumers (visibility, learner
+	// bar, analyzer) need the effective membership of a nested segment.
+	const effective = new Map(
+		withEffectiveNodeIds(flat).map((segment) => [segment.id, segment.nodeIds]),
+	);
+	return flat.map((segment) => ({
+		...segment,
+		nodeIds: effective.get(segment.id) ?? segment.nodeIds,
+	}));
 });
 
 export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmentInput) {
@@ -549,13 +610,42 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 		return yield* new SegmentConfigNotFoundError({ configId: input.configId });
 	}
 
+	// The configuration's live rows: parent validation and descendant
+	// ownership both read the stored tree before anything is written.
+	const configRows = yield* db
+		.select()
+		.from(mapSegments)
+		.where(and(eq(mapSegments.configId, input.configId), isNull(mapSegments.deletedAt)));
+
 	if (input.id) {
+		const tree = configRows.map(treeItem);
+		if (input.parentId !== undefined && input.parentId !== null) {
+			const validation = validateParent(tree, input.id, input.parentId);
+			if (!validation.ok) {
+				return yield* new InvalidSegmentParentError({ reason: validation.reason });
+			}
+		}
+		const descendantIds = descendantSegmentIds(tree, input.id);
+		// A parent never stores a concept one of its descendants owns directly:
+		// the child already contributes it to the parent's effective membership.
+		const ownedByDescendants = new Set<string>();
+		for (const row of configRows) {
+			if (!descendantIds.has(row.id)) continue;
+			for (const nodeId of Array.isArray(row.nodeIds) ? row.nodeIds : []) {
+				ownedByDescendants.add(nodeId);
+			}
+		}
+		const nodeIds = input.nodeIds.filter((nodeId) => !ownedByDescendants.has(nodeId));
+
 		// frameBounds/framePolygon are only written when the client sends them
 		// (frame drag/resize). Rename/recolor from the Segment dialog omit the
 		// fields so a teacher's modeled box keeps its shape instead of
-		// resetting to auto-fit.
+		// resetting to auto-fit. parentId follows the same rule: omitted keeps
+		// the stored parent.
 		const values = {
 			...base,
+			nodeIds,
+			...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
 			...(input.frameBounds === undefined ? {} : { frameBounds: input.frameBounds }),
 			...(input.framePolygon === undefined ? {} : { framePolygon: input.framePolygon }),
 		};
@@ -564,28 +654,104 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 			.set(values)
 			.where(and(eq(mapSegments.id, input.id), isNull(mapSegments.deletedAt)));
 
-		yield* claimConcepts(input.goalMapId, input.configId, input.id, input.nodeIds);
+		yield* claimConcepts(
+			input.goalMapId,
+			input.configId,
+			input.id,
+			nodeIds,
+			new Set([input.id, ...descendantIds]),
+		);
+		// Reparenting can put a subtree under an ancestor that directly lists
+		// one of the subtree's concepts. The tree makes that concept reach the
+		// ancestor already, so drop the duplicate from every ancestor.
+		const updatedRows = yield* db
+			.select()
+			.from(mapSegments)
+			.where(and(eq(mapSegments.configId, input.configId), isNull(mapSegments.deletedAt)));
+		const updatedById = new Map(updatedRows.map((row) => [row.id, row]));
+		const subtreeIds = [input.id, ...descendantIds];
+		const ownedBySubtree = new Set<string>();
+		for (const id of subtreeIds) {
+			const row = updatedById.get(id);
+			if (!row) continue;
+			for (const nodeId of Array.isArray(row.nodeIds) ? row.nodeIds : []) {
+				ownedBySubtree.add(nodeId);
+			}
+		}
+		if (ownedBySubtree.size > 0) {
+			let ancestorId = updatedById.get(input.id)?.parentId ?? null;
+			const visited = new Set<string>();
+			while (ancestorId && !visited.has(ancestorId)) {
+				visited.add(ancestorId);
+				const ancestor = updatedById.get(ancestorId);
+				if (!ancestor) break;
+				const current = Array.isArray(ancestor.nodeIds) ? ancestor.nodeIds : [];
+				const next = current.filter((nodeId) => !ownedBySubtree.has(nodeId));
+				if (next.length !== current.length) {
+					yield* db
+						.update(mapSegments)
+						.set({ nodeIds: next })
+						.where(eq(mapSegments.id, ancestor.id));
+				}
+				ancestorId = ancestor.parentId ?? null;
+			}
+		}
 		return { id: input.id };
 	}
 
 	// New segments join the configuration the dialog is showing.
+	let parentId: string | null = input.parentId ?? null;
+	if (parentId) {
+		const validation = validateParent(configRows.map(treeItem), null, parentId);
+		if (!validation.ok) {
+			return yield* new InvalidSegmentParentError({ reason: validation.reason });
+		}
+	}
 	const segmentId = crypto.randomUUID();
 	yield* db.insert(mapSegments).values({
 		...base,
 		id: segmentId,
+		parentId,
 		frameBounds: input.frameBounds ?? null,
 		framePolygon: input.framePolygon ?? null,
 	});
-	yield* claimConcepts(input.goalMapId, input.configId, segmentId, input.nodeIds);
+	yield* claimConcepts(
+		input.goalMapId,
+		input.configId,
+		segmentId,
+		input.nodeIds,
+		new Set([segmentId]),
+	);
 	return { id: segmentId };
 });
 
 export const deleteSegment = Effect.fn("deleteSegment")(function* (input: DeleteSegmentInput) {
 	const db = yield* Database;
+	const rows = yield* db
+		.select({ id: mapSegments.id, configId: mapSegments.configId })
+		.from(mapSegments)
+		.where(and(eq(mapSegments.id, input.id), isNull(mapSegments.deletedAt)))
+		.limit(1);
+	const target = rows[0];
+	if (!target) return true;
+
+	// Deleting a segment takes its subtree with it: a child whose parent is
+	// gone would keep contributing concepts to a frame that no longer exists.
+	let ids = [target.id];
+	if (target.configId) {
+		const configRows = yield* db
+			.select()
+			.from(mapSegments)
+			.where(and(eq(mapSegments.configId, target.configId), isNull(mapSegments.deletedAt)));
+		for (const descendantId of descendantSegmentIds(configRows.map(treeItem), target.id)) {
+			ids.push(descendantId);
+		}
+	}
+
 	yield* db
 		.update(mapSegments)
 		.set({ deletedAt: new Date() })
-		.where(and(eq(mapSegments.id, input.id), isNull(mapSegments.deletedAt)));
+		.where(and(inArray(mapSegments.id, ids), isNull(mapSegments.deletedAt)));
 	return true;
 });
 
@@ -639,6 +805,7 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 			id: row.id,
 			goalMapId: input.goalMapId,
 			configId: config.id,
+			parentId: null,
 			name,
 			orderIndex: index,
 			color,

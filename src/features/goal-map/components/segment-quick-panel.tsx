@@ -22,6 +22,7 @@ import type {
 	SegmentConfigOutput,
 } from "@/features/goal-map/lib/map-segment-service";
 import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import { flattenSegmentTree } from "@/features/goal-map/lib/segment-tree";
 import type { Node } from "@/features/learner-map/lib/comparator";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,18 @@ export type SegmentDraftView = {
 	color: string;
 	conceptIds: string[];
 	linkIds: string[];
+	/** Parent when the draft creates a child segment; null = root level. */
+	parentId?: string | null;
+	/** Display name of that parent, when it is already known. */
+	parentName?: string | null;
+	/** Editing a segment that already has nested children (may hold none). */
+	hasChildren?: boolean;
+};
+
+/** A concept the draft inherits from one of its child segments. */
+export type InheritedComponentView = {
+	nodeId: string;
+	sourceName: string;
 };
 
 export type PendingSegmentView = {
@@ -50,17 +63,22 @@ type SegmentQuickPanelProps = {
 	segments: MapSegmentOutput[];
 	nodes: Node[];
 	draft: SegmentDraftView | null;
+	/** Concepts the draft already owns through its child segments. */
+	draftInherited?: InheritedComponentView[];
 	pending: PendingSegmentView[];
 	conflict: SegmentConflictView | null;
 	saving: boolean;
 	onClose: () => void;
 	onOpenAdvanced: () => void;
 	onStartDraft: () => void;
+	/** Start a draft nested under the given segment. */
+	onAddChildSegment?: (segment: MapSegmentOutput) => void;
 	onCancelDraft: () => void;
 	onDraftNameChange: (name: string) => void;
 	onDraftColorChange: (color: string) => void;
 	onRemoveConcept: (nodeId: string) => void;
 	onRemoveLink: (nodeId: string) => void;
+	onEditComponent: (nodeId: string) => void;
 	onResolveConflict: (move: boolean) => void;
 	onAddPending: () => void;
 	onSave: () => void;
@@ -106,17 +124,20 @@ export function SegmentQuickPanel({
 	segments,
 	nodes,
 	draft,
+	draftInherited = [],
 	pending,
 	conflict,
 	saving,
 	onClose,
 	onOpenAdvanced,
 	onStartDraft,
+	onAddChildSegment,
 	onCancelDraft,
 	onDraftNameChange,
 	onDraftColorChange,
 	onRemoveConcept,
 	onRemoveLink,
+	onEditComponent,
 	onResolveConflict,
 	onAddPending,
 	onSave,
@@ -131,11 +152,28 @@ export function SegmentQuickPanel({
 	const draftActive = Boolean(draft);
 	const selectedCount = draft ? draft.conceptIds.length + draft.linkIds.length : 0;
 	const editing = Boolean(draft?.id);
+	// Saved segments as a tree: parents first, children indented beneath them.
+	const segmentTree = flattenSegmentTree(segments);
+	// Reorder only ever swaps a segment with a sibling, so the arrows are
+	// disabled at each level's edges instead of the list's global edges.
+	const siblingPosition = (segment: MapSegmentOutput) => {
+		const parentId = segment.parentId ?? null;
+		const siblings = segments
+			.filter((candidate) => (candidate.parentId ?? null) === parentId)
+			.sort((a, b) => a.orderIndex - b.orderIndex);
+		const index = siblings.findIndex((candidate) => candidate.id === segment.id);
+		return { index, total: siblings.length };
+	};
 
 	useEffect(() => {
 		if (draftActive) nameInputRef.current?.focus();
 	}, [draftActive]);
-	const canSave = !saving && (pending.length > 0 || selectedCount > 0);
+	const canSave =
+		!saving &&
+		(pending.length > 0 ||
+			selectedCount > 0 ||
+			Boolean(editing && draft?.hasChildren) ||
+			Boolean(editing && draftInherited.length > 0));
 	const canAddPending = !saving && !editing && Boolean(draft?.name.trim()) && selectedCount > 0;
 	const configWarning =
 		activeConfig && activeConfig.usedByAssignments.length > 0 ? (
@@ -214,6 +252,12 @@ export function SegmentQuickPanel({
 								</Badge>
 							)}
 						</div>
+						{draft.parentName && (
+							<p className="text-muted-foreground text-[10px]">
+								Segmen anak dari{" "}
+								<span className="font-medium">{draft.parentName}</span>
+							</p>
+						)}
 
 						<div className="space-y-1">
 							<label
@@ -253,47 +297,128 @@ export function SegmentQuickPanel({
 						</div>
 
 						<div className="flex items-center justify-between gap-2">
-							<span className="text-muted-foreground text-[11px]">Konsep & link</span>
+							<span className="text-muted-foreground text-[11px]">
+								Komponen segmen
+							</span>
 							<span className="text-muted-foreground text-[10px]">
 								{selectedCount} dipilih
 							</span>
 						</div>
 
-						<div className="flex min-h-6 flex-wrap gap-1">
-							{draft.conceptIds.map((nodeId) => (
-								<span
-									key={nodeId}
-									className="inline-flex max-w-full items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[10px]"
-								>
-									<span className="truncate">{nodeLabel(nodes, nodeId)}</span>
-									<button
-										type="button"
-										className="text-muted-foreground hover:text-foreground shrink-0"
-										aria-label={`Hapus ${nodeLabel(nodes, nodeId)} dari segmen`}
-										onClick={() => onRemoveConcept(nodeId)}
+						<div className="space-y-1">
+							{draft.conceptIds.map((nodeId) => {
+								const label = nodeLabel(nodes, nodeId);
+								return (
+									<div
+										key={nodeId}
+										className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1"
 									>
-										<X className="size-3" />
-									</button>
-								</span>
-							))}
-							{draft.linkIds.map((nodeId) => (
-								<span
-									key={nodeId}
-									className="inline-flex max-w-full items-center gap-1 rounded-full border border-dashed bg-background px-2 py-0.5 text-[10px] text-muted-foreground"
-								>
-									<Link2 className="size-3 shrink-0" />
-									<span className="truncate">{nodeLabel(nodes, nodeId)}</span>
-									<button
-										type="button"
-										className="hover:text-foreground shrink-0"
-										aria-label={`Hapus ${nodeLabel(nodes, nodeId)} dari segmen`}
-										onClick={() => onRemoveLink(nodeId)}
+										<span
+											className="bg-primary size-1.5 shrink-0 rounded-full"
+											aria-hidden
+										/>
+										<span
+											className="min-w-0 flex-1 truncate text-[11px] font-semibold"
+											title={label}
+										>
+											{label}
+										</span>
+										<button
+											type="button"
+											className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+											aria-label={`Edit ${label}`}
+											title="Edit konsep"
+											onClick={() => onEditComponent(nodeId)}
+										>
+											<Pencil className="size-3" />
+										</button>
+										<button
+											type="button"
+											className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+											aria-label={`Hapus ${label} dari segmen`}
+											title="Hapus dari segmen"
+											onClick={() => onRemoveConcept(nodeId)}
+										>
+											<X className="size-3" />
+										</button>
+									</div>
+								);
+							})}
+							{draft.linkIds.map((nodeId) => {
+								const label = nodeLabel(nodes, nodeId);
+								return (
+									<div
+										key={nodeId}
+										className="text-muted-foreground flex items-center gap-1.5 rounded-md border border-dashed bg-background px-2 py-1"
 									>
-										<X className="size-3" />
-									</button>
-								</span>
-							))}
-							{selectedCount === 0 && (
+										<Link2 className="size-3 shrink-0" />
+										<span
+											className="min-w-0 flex-1 truncate text-[11px] font-semibold"
+											title={label}
+										>
+											{label}
+										</span>
+										<button
+											type="button"
+											className="hover:text-foreground shrink-0 rounded p-0.5"
+											aria-label={`Edit ${label}`}
+											title="Edit link"
+											onClick={() => onEditComponent(nodeId)}
+										>
+											<Pencil className="size-3" />
+										</button>
+										<button
+											type="button"
+											className="hover:text-foreground shrink-0 rounded p-0.5"
+											aria-label={`Hapus ${label} dari segmen`}
+											title="Hapus dari segmen"
+											onClick={() => onRemoveLink(nodeId)}
+										>
+											<X className="size-3" />
+										</button>
+									</div>
+								);
+							})}
+							{draftInherited.length > 0 && (
+								<div className="space-y-1">
+									<span className="text-muted-foreground text-[10px]">
+										Ikut dari segmen anak
+									</span>
+									{draftInherited.map(({ nodeId, sourceName }) => {
+										const label = nodeLabel(nodes, nodeId);
+										return (
+											<div
+												key={nodeId}
+												className="flex items-center gap-1.5 rounded-md border border-dashed bg-muted/40 px-2 py-1"
+											>
+												<span
+													className="bg-muted-foreground size-1.5 shrink-0 rounded-full"
+													aria-hidden
+												/>
+												<span
+													className="text-muted-foreground min-w-0 flex-1 truncate text-[11px]"
+													title={label}
+												>
+													{label}
+												</span>
+												<span className="text-muted-foreground shrink-0 text-[9px]">
+													dari {sourceName}
+												</span>
+												<button
+													type="button"
+													className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5"
+													aria-label={`Edit ${label}`}
+													title="Edit konsep"
+													onClick={() => onEditComponent(nodeId)}
+												>
+													<Pencil className="size-3" />
+												</button>
+											</div>
+										);
+									})}
+								</div>
+							)}
+							{selectedCount === 0 && draftInherited.length === 0 && (
 								<span className="text-muted-foreground text-[10px]">
 									Klik konsep di canvas untuk mulai.
 								</span>
@@ -301,8 +426,9 @@ export function SegmentQuickPanel({
 						</div>
 
 						<p className="text-muted-foreground text-[10px] leading-4">
-							Klik konsep untuk menambah atau menghapus. Link ikut otomatis saat kedua
-							konsepnya dipilih; klik link di canvas untuk mengubahnya.
+							Klik konsep atau link di canvas untuk memilih. Komponen terpilih tampil
+							di daftar dan bisa diedit lewat ikon pensil. Link ikut otomatis saat
+							kedua konsepnya dipilih.
 						</p>
 
 						{conflict && (
@@ -448,14 +574,18 @@ export function SegmentQuickPanel({
 						</p>
 					) : (
 						<div className="space-y-1">
-							{segments.map((segment, index) => {
+							{segmentTree.map(({ segment, depth }, index) => {
 								const active = focusedSegmentId === segment.id;
+								const { index: siblingIndex, total: siblingTotal } =
+									siblingPosition(segment);
 								return (
 									<div
 										key={segment.id}
+										style={{ marginLeft: depth * 10 }}
 										className={cn(
 											"flex items-center gap-1 rounded-md border px-1 py-1",
 											active && "border-primary/40 bg-primary/5",
+											depth > 0 && "border-l-2",
 										)}
 									>
 										<button
@@ -490,6 +620,19 @@ export function SegmentQuickPanel({
 											</span>
 										</button>
 										<div className="flex shrink-0 items-center gap-0.5">
+											{onAddChildSegment && (
+												<Button
+													variant="ghost"
+													size="icon"
+													className="size-6"
+													aria-label={`Tambah segmen anak dari ${segment.name}`}
+													title="Tambah segmen anak"
+													onClick={() => onAddChildSegment(segment)}
+													disabled={saving}
+												>
+													<Plus className="size-3" />
+												</Button>
+											)}
 											<Button
 												variant="ghost"
 												size="icon"
@@ -497,7 +640,7 @@ export function SegmentQuickPanel({
 												aria-label={`Naikkan ${segment.name}`}
 												title="Naikkan urutan"
 												onClick={() => onReorderSegment(segment, "up")}
-												disabled={index === 0 || saving}
+												disabled={siblingIndex <= 0 || saving}
 											>
 												<ArrowUp className="size-3" />
 											</Button>
@@ -508,7 +651,9 @@ export function SegmentQuickPanel({
 												aria-label={`Turunkan ${segment.name}`}
 												title="Turunkan urutan"
 												onClick={() => onReorderSegment(segment, "down")}
-												disabled={index === segments.length - 1 || saving}
+												disabled={
+													siblingIndex >= siblingTotal - 1 || saving
+												}
 											>
 												<ArrowDown className="size-3" />
 											</Button>

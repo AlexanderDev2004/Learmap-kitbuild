@@ -23,6 +23,12 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/map-segment-service";
+import {
+	allowedParents,
+	descendantSegmentIds,
+	directNodeIdsOf,
+	flattenSegmentTree,
+} from "@/features/goal-map/lib/segment-tree";
 import type { Node } from "@/features/learner-map/lib/comparator";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { toast } from "@/lib/error-toast";
@@ -32,6 +38,9 @@ import { GoalMapRpc } from "@/server/rpc/goal-map";
 import { activeSegmentConfigIdAtom } from "../lib/atoms";
 
 type FramePoint = { x: number; y: number };
+
+/** Select sentinel: a segment without a parent (root level). */
+const ROOT_PARENT_VALUE = "__root__";
 
 interface FrameInfo {
 	id: string;
@@ -206,6 +215,7 @@ export function SegmentManagerDialog({
 		id: string | null;
 		name: string;
 		color: string;
+		parentId: string | null;
 		nodeIds: string[];
 	} | null>(null);
 
@@ -213,12 +223,32 @@ export function SegmentManagerDialog({
 
 	// Concepts already placed in another segment of this configuration, plus the
 	// configuration's overall coverage, so the teacher can see what is left.
-	const siblingSegments = configSegments.filter((segment) => segment.id !== editing?.id);
-	const usedByOtherSegment = new Map<string, string>();
-	for (const segment of siblingSegments) {
-		for (const nodeId of segment.nodeIds) usedByOtherSegment.set(nodeId, segment.name);
+	// Direct ownership matters here: a concept a child segment owns reaches the
+	// parent through the tree and must not be shown as a competing claim.
+	const ownedBySegment = new Map<string, { id: string; name: string }>();
+	for (const segment of configSegments) {
+		for (const nodeId of directNodeIdsOf(configSegments, segment.id)) {
+			ownedBySegment.set(nodeId, { id: segment.id, name: segment.name });
+		}
 	}
 	const coveredConcepts = new Set(configSegments.flatMap((segment) => segment.nodeIds));
+	// Concepts the edited segment inherits from its own subtree: shown checked
+	// and locked, because re-claiming them would strip the child segment.
+	const inheritedByNode = new Map<string, string>();
+	if (editing?.id) {
+		const descendants = descendantSegmentIds(configSegments, editing.id);
+		for (const segment of configSegments) {
+			if (!descendants.has(segment.id)) continue;
+			for (const nodeId of directNodeIdsOf(configSegments, segment.id)) {
+				inheritedByNode.set(nodeId, segment.name);
+			}
+		}
+	}
+	// A container may hold only inherited concepts; grouping alone is enough
+	// for it to exist.
+	const isContainer = Boolean(
+		editing?.id && configSegments.some((segment) => segment.parentId === editing.id),
+	);
 
 	const openNew = () => {
 		// A new segment belongs to the configuration on screen.
@@ -226,6 +256,7 @@ export function SegmentManagerDialog({
 			id: null,
 			name: `Segmen ${configSegments.length + 1}`,
 			color: SEGMENT_COLOR_PALETTE[configSegments.length % SEGMENT_COLOR_PALETTE.length],
+			parentId: null,
 			nodeIds: [],
 		});
 	};
@@ -235,7 +266,8 @@ export function SegmentManagerDialog({
 			id: segment.id,
 			name: segment.name,
 			color: segment.color ?? SEGMENT_COLOR_PALETTE[0],
-			nodeIds: [...segment.nodeIds],
+			parentId: segment.parentId,
+			nodeIds: directNodeIdsOf(configSegments, segment.id),
 		});
 	};
 
@@ -257,7 +289,7 @@ export function SegmentManagerDialog({
 			toast.error("Nama segmen wajib diisi");
 			return;
 		}
-		if (editing.nodeIds.length === 0) {
+		if (editing.nodeIds.length === 0 && !isContainer) {
 			toast.error("Pilih minimal satu konsep untuk segmen ini");
 			return;
 		}
@@ -273,6 +305,7 @@ export function SegmentManagerDialog({
 			orderIndex: editing.id
 				? (segments?.find((s) => s.id === editing.id)?.orderIndex ?? 0)
 				: configSegments.length,
+			parentId: editing.parentId,
 			color: editing.color,
 			nodeIds: editing.nodeIds,
 		});
@@ -411,6 +444,37 @@ export function SegmentManagerDialog({
 							</div>
 						</div>
 						<div className="space-y-1.5">
+							<label className="text-sm font-medium" htmlFor="segment-parent">
+								Induk segmen
+							</label>
+							<Select
+								value={editing.parentId ?? ROOT_PARENT_VALUE}
+								onValueChange={(value) =>
+									setEditing({
+										...editing,
+										parentId: value === ROOT_PARENT_VALUE ? null : value,
+									})
+								}
+							>
+								<SelectTrigger id="segment-parent" className="w-full">
+									<SelectValue placeholder="Pilih induk segmen" />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={ROOT_PARENT_VALUE}>
+										Tanpa induk (tingkat atas)
+									</SelectItem>
+									{allowedParents(configSegments, editing.id).map((segment) => (
+										<SelectItem key={segment.id} value={segment.id}>
+											{segment.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<p className="text-muted-foreground text-xs">
+								Konsep segmen ini ikut menjadi bagian segmen induknya.
+							</p>
+						</div>
+						<div className="space-y-1.5">
 							<div className="flex items-center justify-between gap-2">
 								<label className="text-sm font-medium">
 									Konsep dalam segmen ({editing.nodeIds.length} dipilih)
@@ -429,23 +493,37 @@ export function SegmentManagerDialog({
 								{conceptNodes.map((node) => {
 									const label =
 										(node.data as { label?: string }).label ?? node.id;
-									const checked = editing.nodeIds.includes(node.id);
+									const inheritedFrom = inheritedByNode.get(node.id);
+									const owner = ownedBySegment.get(node.id);
+									const checked = inheritedFrom
+										? true
+										: editing.nodeIds.includes(node.id);
 									return (
 										<label
 											key={node.id}
-											className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm"
+											className={cn(
+												"flex items-center gap-2 rounded px-2 py-1.5 text-sm",
+												inheritedFrom
+													? "cursor-not-allowed opacity-70"
+													: "hover:bg-muted cursor-pointer",
+											)}
 										>
 											<input
 												type="checkbox"
 												checked={checked}
+												disabled={Boolean(inheritedFrom)}
 												onChange={() => toggleNode(node.id)}
 											/>
 											<span className="truncate">{label}</span>
-											{usedByOtherSegment.has(node.id) && (
+											{inheritedFrom ? (
 												<span className="text-muted-foreground ml-auto shrink-0 text-[10px]">
-													di {usedByOtherSegment.get(node.id)}
+													dari {inheritedFrom}
 												</span>
-											)}
+											) : owner && owner.id !== editing.id ? (
+												<span className="text-muted-foreground ml-auto shrink-0 text-[10px]">
+													di {owner.name}
+												</span>
+											) : null}
 										</label>
 									);
 								})}
@@ -589,51 +667,83 @@ export function SegmentManagerDialog({
 									topik.
 								</p>
 							)}
-							{configSegments.map((segment, index) => (
-								<div
-									key={segment.id}
-									className="flex items-center justify-between gap-2 rounded-md border p-3"
-								>
-									<div className="min-w-0">
-										<div className="flex items-center gap-2">
-											<span
-												className="size-3 shrink-0 rounded-full border"
-												style={{
-													backgroundColor:
-														segment.color ?? "var(--muted)",
-												}}
-											/>
-											<span className="text-sm font-medium">
-												{index + 1}. {segment.name}
-											</span>
+							{flattenSegmentTree(configSegments).map(({ segment, depth }, index) => {
+								const childCount = descendantSegmentIds(
+									configSegments,
+									segment.id,
+								).size;
+								return (
+									<div
+										key={segment.id}
+										style={{ marginLeft: depth * 18 }}
+										className={cn(
+											"flex items-center justify-between gap-2 rounded-md border p-3",
+											depth > 0 && "border-l-2",
+										)}
+									>
+										<div className="min-w-0">
+											<div className="flex items-center gap-2">
+												<span
+													className="size-3 shrink-0 rounded-full border"
+													style={{
+														backgroundColor:
+															segment.color ?? "var(--muted)",
+													}}
+												/>
+												<span className="text-sm font-medium">
+													{index + 1}. {segment.name}
+												</span>
+												{childCount > 0 && (
+													<Badge
+														variant="outline"
+														className="shrink-0 text-[10px]"
+													>
+														{childCount} sub-segmen
+													</Badge>
+												)}
+											</div>
+											<p className="text-muted-foreground mt-1 truncate text-xs">
+												{segment.nodeIds.length} konsep:{" "}
+												{segment.nodeIds
+													.slice(0, 4)
+													.map(nodeLabel)
+													.join(", ")}
+												{segment.nodeIds.length > 4 ? ", …" : ""}
+											</p>
 										</div>
-										<p className="text-muted-foreground mt-1 truncate text-xs">
-											{segment.nodeIds.length} konsep:{" "}
-											{segment.nodeIds.slice(0, 4).map(nodeLabel).join(", ")}
-											{segment.nodeIds.length > 4 ? ", …" : ""}
-										</p>
+										<div className="flex shrink-0 gap-1">
+											<Button
+												variant="ghost"
+												size="sm"
+												onClick={() => openEdit(segment)}
+											>
+												Edit
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon"
+												aria-label={`Hapus ${segment.name}`}
+												onClick={() => {
+													const suffix =
+														childCount > 0
+															? ` beserta ${childCount} sub-segmen di dalamnya`
+															: "";
+													if (
+														window.confirm(
+															`Hapus segmen "${segment.name}"${suffix}?`,
+														)
+													) {
+														deleteMutation.mutate({ id: segment.id });
+													}
+												}}
+												disabled={deleteMutation.isPending}
+											>
+												<Trash2 className="size-4 text-destructive" />
+											</Button>
+										</div>
 									</div>
-									<div className="flex shrink-0 gap-1">
-										<Button
-											variant="ghost"
-											size="sm"
-											onClick={() => openEdit(segment)}
-										>
-											Edit
-										</Button>
-										<Button
-											variant="ghost"
-											size="icon"
-											onClick={() =>
-												deleteMutation.mutate({ id: segment.id })
-											}
-											disabled={deleteMutation.isPending}
-										>
-											<Trash2 className="size-4 text-destructive" />
-										</Button>
-									</div>
-								</div>
-							))}
+								);
+							})}
 						</div>
 
 						{frames.length > 0 && (
