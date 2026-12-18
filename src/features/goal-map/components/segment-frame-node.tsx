@@ -15,8 +15,6 @@ type SegmentFrameNodeData = {
 	headerOffset?: number;
 	/** Show resize handles for a draft frame without selecting it. */
 	showResizer?: boolean;
-	/** Container frame whose bounds derive from its children: not resizable. */
-	locked?: boolean;
 	/** Free-form outline as percentages of the frame box; absent = rectangle. */
 	polygon?: readonly FramePoint[];
 	/** Optional diagnosis badge shown next to the label (Analyzer view). */
@@ -90,7 +88,7 @@ function SegmentFrameNodeComponent({
 				style={{ visibility: "hidden", left: 0, top: 0, width: 1, height: 1 }}
 			/>
 			<NodeResizer
-				isVisible={!data?.locked && (!!selected || !!data?.showResizer)}
+				isVisible={!!selected || !!data?.showResizer}
 				minWidth={160}
 				minHeight={100}
 				lineStyle={{ borderColor: polygon ? "transparent" : color }}

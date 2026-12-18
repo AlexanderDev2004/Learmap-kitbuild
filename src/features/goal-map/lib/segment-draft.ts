@@ -1,6 +1,8 @@
 import type { Edge } from "@/features/learner-map/lib/comparator";
 import type { Node } from "@/features/learner-map/lib/comparator";
 
+import { buildSegmentChildren, directNodeIdsOf, type SegmentTreeItem } from "./segment-tree";
+
 export type FrameBounds = { x: number; y: number; w: number; h: number };
 
 type SizedNode = {
@@ -173,4 +175,57 @@ export function padFrameBounds(
 		w: box.w + padding * 2,
 		h: box.h + padding * 2 + header,
 	};
+}
+
+/**
+ * Resolve the box drawn for every segment. A segment keeps the box the teacher
+ * dragged or resized; without one, a container wraps its children's boxes plus
+ * its own concepts and a leaf wraps only its own concepts.
+ */
+export function resolveSegmentFrameBounds<T extends SegmentTreeItem>(
+	segments: readonly T[],
+	nodes: readonly SizedNode[],
+	storedBounds: Readonly<Record<string, FrameBounds>>,
+	measure?: (nodeId: string) => { w: number; h: number } | undefined,
+): Map<string, FrameBounds | null> {
+	const resolved = new Map<string, FrameBounds | null>();
+	const children = buildSegmentChildren(segments);
+	const directById = new Map(
+		segments.map((segment) => [segment.id, directNodeIdsOf(segments, segment.id)]),
+	);
+	const nodeRect = (nodeId: string): FrameBounds | null => {
+		const node = nodes.find((candidate) => candidate.id === nodeId);
+		if (!node || node.parentId) return null;
+		const size = measure?.(nodeId) ?? nodeSize(node);
+		return { x: node.position.x, y: node.position.y, w: size.w, h: size.h };
+	};
+	const resolve = (segment: T, seen: Set<string>): FrameBounds | null => {
+		const cached = resolved.get(segment.id);
+		if (cached !== undefined) return cached;
+		if (seen.has(segment.id)) return null;
+		seen.add(segment.id);
+		const kids = children.get(segment.id) ?? [];
+		const ownRects = (directById.get(segment.id) ?? [])
+			.map(nodeRect)
+			.filter((rect): rect is FrameBounds => rect !== null);
+		const stored = storedBounds[segment.id];
+		let box: FrameBounds | null;
+		if (stored) {
+			box = stored;
+		} else if (kids.length > 0) {
+			const boxes: FrameBounds[] = [];
+			for (const kid of kids) {
+				const kidBox = resolve(kid, seen);
+				if (kidBox) boxes.push(kidBox);
+			}
+			boxes.push(...ownRects);
+			box = padFrameBounds(unionFrameBounds(boxes));
+		} else {
+			box = ownRects.length > 0 ? padFrameBounds(unionFrameBounds(ownRects)) : null;
+		}
+		resolved.set(segment.id, box);
+		return box;
+	};
+	for (const segment of segments) resolve(segment, new Set());
+	return resolved;
 }

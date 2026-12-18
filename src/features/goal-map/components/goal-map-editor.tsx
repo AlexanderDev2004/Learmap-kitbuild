@@ -69,6 +69,7 @@ import {
 	frameBoundsForNodes,
 	padFrameBounds,
 	resolveLinkIds,
+	resolveSegmentFrameBounds,
 	unionFrameBounds,
 	type FrameBounds,
 } from "@/features/goal-map/lib/segment-draft";
@@ -438,57 +439,19 @@ export function GoalMapEditor() {
 		() => [...(segmentDraft?.conceptIds ?? []), ...draftLinkIds],
 		[segmentDraft?.conceptIds, draftLinkIds],
 	);
-	// Resolved frame box per segment. A leaf keeps its stored (or auto-fit)
-	// box; a container with children derives its box from the subtree so the
-	// parent frame always wraps the frames inside it — which also makes the
-	// container non-draggable, since moving it would fight its children.
+	// Resolved frame box per segment. Any segment keeps its stored
+	// (dragged/resized) box; without one, a container wraps its children's
+	// frames plus its own concepts and a leaf wraps its own concepts.
 	const segmentBoundsById = useMemo(() => {
-		const list = activeSegments;
-		const resolved = new Map<string, FrameBounds | null>();
-		const children = buildSegmentChildren(list);
-		const directById = new Map(
-			list.map((segment) => [segment.id, directNodeIdsOf(list, segment.id)]),
-		);
 		const rfNodes = getNodes();
-		const nodeRect = (nodeId: string): FrameBounds | null => {
-			const node = stableNodes.find((candidate) => candidate.id === nodeId);
-			if (!node || node.parentId) return null;
-			const rfNode = rfNodes.find((candidate) => candidate.id === nodeId);
+		return resolveSegmentFrameBounds(activeSegments, stableNodes, frameBounds, (nodeId) => {
+			const node = rfNodes.find((candidate) => candidate.id === nodeId);
+			if (!node?.measured) return undefined;
 			return {
-				x: node.position.x,
-				y: node.position.y,
-				w: rfNode?.measured?.width ?? 150,
-				h: rfNode?.measured?.height ?? 60,
+				w: node.measured.width ?? 150,
+				h: node.measured.height ?? 60,
 			};
-		};
-		const resolve = (segment: MapSegmentOutput, seen: Set<string>): FrameBounds | null => {
-			const cached = resolved.get(segment.id);
-			if (cached !== undefined) return cached;
-			if (seen.has(segment.id)) return null;
-			seen.add(segment.id);
-			const kids = children.get(segment.id) ?? [];
-			const ownRects = (directById.get(segment.id) ?? [])
-				.map(nodeRect)
-				.filter((rect): rect is FrameBounds => rect !== null);
-			let box: FrameBounds | null;
-			if (kids.length > 0) {
-				const boxes: FrameBounds[] = [];
-				for (const kid of kids) {
-					const kidBox = resolve(kid, seen);
-					if (kidBox) boxes.push(kidBox);
-				}
-				boxes.push(...ownRects);
-				box = padFrameBounds(unionFrameBounds(boxes));
-			} else {
-				box =
-					frameBounds[segment.id] ??
-					(ownRects.length > 0 ? padFrameBounds(unionFrameBounds(ownRects)) : null);
-			}
-			resolved.set(segment.id, box);
-			return box;
-		};
-		for (const segment of list) resolve(segment, new Set());
-		return resolved;
+		});
 	}, [activeSegments, frameBounds, stableNodes, getNodes]);
 	const draftFrameBounds = useMemo(() => {
 		if (!segmentDraft) return null;
@@ -497,9 +460,9 @@ export function GoalMapEditor() {
 			(draftNodeIds.length > 0
 				? frameBoundsForNodes(draftNodeIds, getNodes(), 28, 28)
 				: null);
-		// A draft whose segment already has children must wrap their frames as
-		// well, otherwise the saved box would cut the subtree in half.
-		if (segmentDraft.id) {
+		// A draft whose segment already has children wraps their frames too
+		// until the teacher drags or resizes it; an explicit box always wins.
+		if (!segmentDraft.manualFrame && segmentDraft.id) {
 			const childBoxes = (buildSegmentChildren(activeSegments).get(segmentDraft.id) ?? [])
 				.map((child) => segmentBoundsById.get(child.id))
 				.filter((box): box is FrameBounds => box != null);
@@ -761,7 +724,16 @@ export function GoalMapEditor() {
 					let persistedId: string | null = null;
 					for (const change of frameChanges) {
 						const segmentId = change.id.slice("segment-frame-".length);
-						const current = next[segmentId] ?? { x: 0, y: 0, w: 200, h: 140 };
+						// Start from the box currently on screen so dragging or
+						// resizing an auto-fit frame does not jump to the fallback
+						// size before a stored box exists.
+						const rfNode = getNodes().find((node) => node.id === change.id);
+						const current = next[segmentId] ?? {
+							x: rfNode?.position.x ?? 0,
+							y: rfNode?.position.y ?? 0,
+							w: cssPixels(rfNode?.style?.width) || rfNode?.measured?.width || 200,
+							h: cssPixels(rfNode?.style?.height) || rfNode?.measured?.height || 140,
+						};
 						if (change.type === "position" && change.position) {
 							next[segmentId] = {
 								...current,
@@ -1039,7 +1011,6 @@ export function GoalMapEditor() {
 	const segmentFrameNodes = useMemo(() => {
 		const list = activeSegments;
 		if (list.length === 0) return [];
-		const children = buildSegmentChildren(list);
 		const layout = list.flatMap((segment) => {
 			const bounds = segmentBoundsById.get(segment.id);
 			if (!bounds) return [];
@@ -1048,9 +1019,6 @@ export function GoalMapEditor() {
 					segment,
 					position: { x: bounds.x, y: bounds.y },
 					style: { width: bounds.w, height: bounds.h },
-					// A container's box is derived from its subtree, so moving or
-					// reshaping it would immediately fight the frames inside.
-					container: (children.get(segment.id) ?? []).length > 0,
 				},
 			];
 		});
@@ -1064,11 +1032,13 @@ export function GoalMapEditor() {
 				height: l.style.height,
 			})),
 		);
-		return layout.map(({ segment, position, style, container }, placedIndex) => {
+		return layout.map(({ segment, position, style }, placedIndex) => {
 			const childCount = descendantSegmentIds(list, segment.id).size;
 			const frameNode = {
 				id: `segment-frame-${segment.id}`,
 				type: "segmentFrame",
+				// Every frame is freely draggable and resizable — containers wrap
+				// their children only until the teacher edits the box explicitly.
 				// Frames must stay beneath edges and regular nodes (same layer as
 				// manual group frames).
 				zIndex: -1,
@@ -1090,10 +1060,7 @@ export function GoalMapEditor() {
 						segment.color ??
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
 					headerOffset: headerOffsets[placedIndex],
-					polygon: container
-						? undefined
-						: (polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined),
-					locked: container,
+					polygon: polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined,
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
 						const suffix =
@@ -1109,7 +1076,7 @@ export function GoalMapEditor() {
 						deleteFrameMutationRef.current.mutate({ id: segment.id });
 					},
 				},
-				draggable: !container,
+				draggable: true,
 				selectable: true,
 				deletable: false,
 				connectable: false,
@@ -1131,7 +1098,6 @@ export function GoalMapEditor() {
 			if (!points || points.length < 3) return [];
 			const node = segmentFrameNodes.find((candidate) => candidate.id === id);
 			if (!node) return [];
-			if ((node.data as { locked?: boolean } | undefined)?.locked) return [];
 			const bounds: FrameBounds = {
 				x: node.position.x,
 				y: node.position.y,
@@ -1192,16 +1158,15 @@ export function GoalMapEditor() {
 			data: {
 				label: segmentDraft.name.trim() || "Segmen baru",
 				color: segmentDraft.color,
-				showResizer: !draftHasChildren,
-				locked: draftHasChildren,
-				polygon: draftHasChildren ? undefined : (segmentDraft.polygon ?? undefined),
+				showResizer: true,
+				polygon: segmentDraft.polygon ?? undefined,
 			},
-			draggable: !draftHasChildren,
+			draggable: true,
 			selectable: false,
 			deletable: false,
 			connectable: false,
 		} as Node;
-	}, [segmentDraft, draftFrameBounds, draftHasChildren]);
+	}, [segmentDraft, draftFrameBounds]);
 
 	const canvasNodes = useMemo(() => {
 		// Review mode renders exactly the student's view: segment frames are

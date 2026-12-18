@@ -7,6 +7,7 @@ import {
 	frameBoundsForNodes,
 	nodeSize,
 	resolveLinkIds,
+	resolveSegmentFrameBounds,
 } from "@/features/goal-map/lib/segment-draft";
 
 const nodes = [
@@ -50,6 +51,52 @@ describe("resolveLinkIds", () => {
 		const auto = new Set(["c1", "c2"]);
 		expect([...resolveLinkIds(auto, { c1: false, c2: true })]).toEqual(["c2"]);
 		expect([...resolveLinkIds(auto, { c2: false, lonely: true })]).toEqual(["c1", "lonely"]);
+	});
+});
+
+describe("resolveSegmentFrameBounds", () => {
+	const frameNodes = [
+		{ id: "a", type: "text", position: { x: 0, y: 0 }, measured: { width: 100, height: 40 } },
+		{ id: "b", type: "text", position: { x: 200, y: 0 }, measured: { width: 100, height: 40 } },
+		{ id: "c", type: "text", position: { x: 400, y: 0 }, measured: { width: 100, height: 40 } },
+	];
+	const nestedSegments = [
+		{ id: "root", parentId: null, nodeIds: ["a"] },
+		{ id: "mid", parentId: "root", nodeIds: ["b"] },
+		{ id: "leaf", parentId: "mid", nodeIds: ["c"] },
+	];
+
+	it("wraps a child frame, then grows each container around its subtree", () => {
+		const bounds = resolveSegmentFrameBounds(nestedSegments, frameNodes, {});
+		expect(bounds.get("leaf")).toEqual({ x: 372, y: -28, w: 156, h: 124 });
+		expect(bounds.get("mid")).toEqual({ x: 172, y: -56, w: 384, h: 208 });
+		expect(bounds.get("root")).toEqual({ x: -28, y: -84, w: 612, h: 292 });
+	});
+
+	it("keeps a stored box for a container instead of refitting it", () => {
+		const stored = { x: 1, y: 2, w: 300, h: 200 };
+		const bounds = resolveSegmentFrameBounds(nestedSegments, frameNodes, {
+			root: stored,
+		});
+		expect(bounds.get("root")).toEqual(stored);
+		// Children keep their own auto-fit boxes even when the parent is manual.
+		expect(bounds.get("leaf")).toEqual({ x: 372, y: -28, w: 156, h: 124 });
+	});
+
+	it("lets a manually sized child still push an auto-fit parent", () => {
+		const bounds = resolveSegmentFrameBounds(nestedSegments, frameNodes, {
+			mid: { x: 10, y: 20, w: 30, h: 40 },
+		});
+		expect(bounds.get("mid")).toEqual({ x: 10, y: 20, w: 30, h: 40 });
+		expect(bounds.get("root")).toEqual({ x: -28, y: -28, w: 156, h: 144 });
+	});
+
+	it("keeps the box a leaf was dragged to", () => {
+		const stored = { x: 900, y: 800, w: 120, h: 90 };
+		const bounds = resolveSegmentFrameBounds([{ id: "only", nodeIds: ["a"] }], frameNodes, {
+			only: stored,
+		});
+		expect(bounds.get("only")).toEqual(stored);
 	});
 });
 
