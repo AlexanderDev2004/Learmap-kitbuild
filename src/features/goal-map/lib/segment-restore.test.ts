@@ -35,6 +35,7 @@ describe("planSegmentRestore", () => {
 		expect(plan.updates).toHaveLength(1);
 		expect(plan.updates[0]).toMatchObject({
 			id: "a",
+			configId: "config-1",
 			frameBounds: { x: 0, y: 0, w: 100, h: 80 },
 		});
 	});

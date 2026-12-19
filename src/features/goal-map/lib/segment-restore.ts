@@ -11,6 +11,7 @@ export type SegmentRestorePlan = {
 	/** Segments whose saved fields differ from the snapshot. */
 	updates: Array<{
 		id: string;
+		configId: string;
 		name: string;
 		color: string | null;
 		orderIndex: number;
@@ -90,6 +91,7 @@ export function planSegmentRestore(
 		if (!changed) continue;
 		updates.push({
 			id: wanted.id,
+			configId: wanted.configId,
 			name: wanted.name,
 			color: wanted.color ?? null,
 			orderIndex: wanted.orderIndex,
