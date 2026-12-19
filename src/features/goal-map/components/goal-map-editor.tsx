@@ -823,10 +823,16 @@ export function GoalMapEditor() {
 				c: import("@xyflow/react").NodeChange<Node>,
 			): c is import("@xyflow/react").NodeChange<Node> & { id: string } =>
 				"id" in c && c.id === "segment-draft";
+			// Plain booleans, not type guards: narrowing here would leave only the
+			// "add" variant and make the `type === "position"` check look invalid.
+			const isFrameNode = (c: import("@xyflow/react").NodeChange<Node>) =>
+				"id" in c &&
+				typeof c.id === "string" &&
+				(c.id.startsWith("segment-frame-") || c.id === "segment-draft");
 			const isFrameDragChange = (c: import("@xyflow/react").NodeChange<Node>) =>
-				(isFrameChange(c) || isDraftFrameChange(c)) && c.type === "position";
+				isFrameNode(c) && c.type === "position";
 			const isNodeDragChange = (c: import("@xyflow/react").NodeChange<Node>) =>
-				!isFrameChange(c) && !isDraftFrameChange(c) && c.type === "position";
+				!isFrameNode(c) && c.type === "position";
 			const dragSource = dragSourceRef.current;
 			const dragEnded = changes.some(
 				(c) => (isFrameDragChange(c) || isNodeDragChange(c)) && c.dragging === false,
@@ -971,8 +977,7 @@ export function GoalMapEditor() {
 			const other = changes.filter(
 				(c) =>
 					c.type !== "select" &&
-					!isFrameChange(c) &&
-					!isDraftFrameChange(c) &&
+					!isFrameNode(c) &&
 					!(dragSource === "frame" && c.type === "position"),
 			);
 			if (dragEnded) dragSourceRef.current = null;
