@@ -34,6 +34,8 @@ export type ConceptMapCanvasProps = {
 	onConnectEnd?: () => void;
 	/** Called when a node is clicked */
 	onNodeClick?: NodeMouseHandler;
+	/** Called when a node drag starts; reports the node under the pointer. */
+	onNodeDragStart?: OnNodeDrag;
 	/** Called when a node drag ends (e.g. dropped onto another node to connect) */
 	onNodeDragStop?: OnNodeDrag;
 	/** Called when an edge is clicked */
@@ -87,6 +89,7 @@ export function ConceptMapCanvas({
 	onConnect,
 	onConnectEnd,
 	onNodeClick,
+	onNodeDragStart,
 	onNodeDragStop,
 	onEdgeClick,
 	onPaneClick,
@@ -188,6 +191,7 @@ export function ConceptMapCanvas({
 				onConnectEnd={onConnectEnd}
 				isValidConnection={isValidConnection}
 				onNodeClick={handleNodeClick}
+				onNodeDragStart={readOnly ? undefined : onNodeDragStart}
 				onNodeDragStop={onNodeDragStop}
 				onEdgeClick={handleEdgeClick}
 				onPaneClick={handlePaneClick}

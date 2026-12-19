@@ -2,7 +2,7 @@ import { useAppHotkeys, useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useMachine } from "@xstate/react";
-import type { Connection, EdgeMouseHandler, NodeMouseHandler } from "@xyflow/react";
+import type { Connection, EdgeMouseHandler, NodeMouseHandler, OnNodeDrag } from "@xyflow/react";
 import { applyEdgeChanges, applyNodeChanges, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Check, PanelRight, Pencil, Plus, X } from "lucide-react";
@@ -189,6 +189,12 @@ export function GoalMapEditor() {
 	const undoInFlightRef = useRef(false);
 	const previousMapPointerRef = useRef(snapshot.context.pointer);
 	const historyBusyRef = useRef(false);
+	// What the current drag started on. Frames are often selected together
+	// with their concepts (focusing a segment selects both), and React Flow
+	// moves every selected node with the dragged one. The box and its contents
+	// must stay independent: dragging a frame moves only the frame, dragging a
+	// concept moves only the selected concepts.
+	const dragSourceRef = useRef<"frame" | "node" | null>(null);
 
 	// The machine bumps its pointer for every user edit (and never for undo or
 	// redo); mirror those into the shared log so redo order stays correct.
@@ -785,6 +791,12 @@ export function GoalMapEditor() {
 	);
 
 	// ── Graph change handlers ─────────────────────────────────
+	// React Flow reports the node under the pointer; selected nodes alone cannot
+	// tell a frame drag from a concept drag.
+	const handleNodeDragStart = useCallback<OnNodeDrag>((_event, node) => {
+		dragSourceRef.current = node.type === "segmentFrame" ? "frame" : "node";
+	}, []);
+
 	const onNodesChange = useCallback(
 		(changes: import("@xyflow/react").NodeChange<Node>[]) => {
 			// Select changes stay in local state so undo history stays clean;
@@ -811,6 +823,14 @@ export function GoalMapEditor() {
 				c: import("@xyflow/react").NodeChange<Node>,
 			): c is import("@xyflow/react").NodeChange<Node> & { id: string } =>
 				"id" in c && c.id === "segment-draft";
+			const isFrameDragChange = (c: import("@xyflow/react").NodeChange<Node>) =>
+				(isFrameChange(c) || isDraftFrameChange(c)) && c.type === "position";
+			const isNodeDragChange = (c: import("@xyflow/react").NodeChange<Node>) =>
+				!isFrameChange(c) && !isDraftFrameChange(c) && c.type === "position";
+			const dragSource = dragSourceRef.current;
+			const dragEnded = changes.some(
+				(c) => (isFrameDragChange(c) || isNodeDragChange(c)) && c.dragging === false,
+			);
 			const draftFrameChanges = editingLocked
 				? []
 				: changes.filter((c) => c.type !== "select" && isDraftFrameChange(c));
@@ -869,6 +889,9 @@ export function GoalMapEditor() {
 			const frameChanges = changes.filter(
 				(c): c is import("@xyflow/react").NodeChange<Node> & { id: string } => {
 					if (c.type === "select" || !isFrameChange(c)) return false;
+					// A concept drag also emits position changes for every selected
+					// frame; those must not move the segment box.
+					if (dragSource === "node" && c.type === "position") return false;
 					const segmentId = c.id.slice("segment-frame-".length);
 					return !activeSegments.some(
 						(segment) => segment.locked && segment.id === segmentId,
@@ -946,8 +969,13 @@ export function GoalMapEditor() {
 			}
 
 			const other = changes.filter(
-				(c) => c.type !== "select" && !isFrameChange(c) && !isDraftFrameChange(c),
+				(c) =>
+					c.type !== "select" &&
+					!isFrameChange(c) &&
+					!isDraftFrameChange(c) &&
+					!(dragSource === "frame" && c.type === "position"),
 			);
+			if (dragEnded) dragSourceRef.current = null;
 			if (other.length === 0) return;
 			const next = applyNodeChanges(other, stableNodes);
 			send({ type: "SET_NODES", nodes: next });
@@ -2661,6 +2689,7 @@ export function GoalMapEditor() {
 					onConnectEnd={onConnectEnd}
 					isValidConnection={isValidConnectionHandler}
 					onNodeClick={handleNodeClick}
+					onNodeDragStart={handleNodeDragStart}
 					onEdgeClick={handleEdgeClick}
 					onPaneClick={handlePaneClick}
 					onUpdateNodeData={handleUpdateNodeData}
