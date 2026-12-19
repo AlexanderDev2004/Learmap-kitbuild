@@ -133,8 +133,12 @@ of the goal map editor:
 4. Press **Tambah ke Daftar** to stage more than one segment, then **Simpan
    Segmen** to save the batch. **Batal** discards the draft.
 5. Saved segments appear below the form with reorder, edit, focus, and delete
-   controls. If a concept already belongs to another segment, the panel asks
-   **Pindahkan** or **Batal** before moving it.
+   controls. Child segments sit nested under their parent (labeled `1.1`,
+   `1.2`, …) behind a guide line, and the chevron on a parent hides or shows
+   its children. The per-segment action buttons appear when a row is hovered
+   or focused, so names keep the full width of the list. If a concept already
+   belongs to another segment, the panel asks **Pindahkan** or **Batal** before
+   moving it.
 
 The gear icon in the panel opens the advanced **Segments** dialog for
 configuration CRUD, Auto Depth-Topic, and importing canvas frames. A

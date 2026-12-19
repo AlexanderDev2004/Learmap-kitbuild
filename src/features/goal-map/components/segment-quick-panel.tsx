@@ -3,6 +3,8 @@ import {
 	ArrowDown,
 	ArrowUp,
 	Bold,
+	ChevronDown,
+	ChevronRight,
 	Link2,
 	Loader2,
 	Lock,
@@ -15,6 +17,7 @@ import {
 	X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +28,7 @@ import type {
 	SegmentConfigOutput,
 } from "@/features/goal-map/lib/map-segment-service";
 import { SEGMENT_COLOR_PALETTE } from "@/features/goal-map/lib/segment-colors";
-import { flattenSegmentTree } from "@/features/goal-map/lib/segment-tree";
+import { buildSegmentChildren, ROOT_SEGMENT_KEY } from "@/features/goal-map/lib/segment-tree";
 import type { Node } from "@/features/learner-map/lib/comparator";
 import { cn } from "@/lib/utils";
 
@@ -154,12 +157,24 @@ export function SegmentQuickPanel({
 	onFocusSegment,
 }: SegmentQuickPanelProps) {
 	const [focusedSegmentId, setFocusedSegmentId] = useState<string | null>(null);
+	const [collapsedSegmentIds, setCollapsedSegmentIds] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
 	const nameInputRef = useRef<HTMLInputElement>(null);
 	const draftActive = Boolean(draft);
 	const selectedCount = draft ? draft.conceptIds.length + draft.linkIds.length : 0;
 	const editing = Boolean(draft?.id);
-	// Saved segments as a tree: parents first, children indented beneath them.
-	const segmentTree = flattenSegmentTree(segments);
+	// Saved segments as a tree: a parent lists its children nested beneath it.
+	const segmentChildren = buildSegmentChildren(segments);
+	const rootSegments = segmentChildren.get(ROOT_SEGMENT_KEY) ?? [];
+	const toggleSegmentCollapsed = (segmentId: string) => {
+		setCollapsedSegmentIds((current) => {
+			const next = new Set(current);
+			if (next.has(segmentId)) next.delete(segmentId);
+			else next.add(segmentId);
+			return next;
+		});
+	};
 	// Reorder only ever swaps a segment with a sibling, so the arrows are
 	// disabled at each level's edges instead of the list's global edges.
 	const siblingPosition = (segment: MapSegmentOutput) => {
@@ -190,6 +205,176 @@ export function SegmentQuickPanel({
 				Perubahan memengaruhi siswa. Duplikat konfigurasi lewat Advanced.
 			</div>
 		) : null;
+
+	// One saved segment row plus, when it has children, the nested list of its
+	// sub-segments. Labels read like an outline (1, 1.1, 1.2) so a child is
+	// visibly a branch of the segment above it.
+	const renderSegmentBranch = (segment: MapSegmentOutput, label: string): ReactNode => {
+		const children = segmentChildren.get(segment.id) ?? [];
+		const active = focusedSegmentId === segment.id;
+		const collapsed = collapsedSegmentIds.has(segment.id);
+		const { index: siblingIndex, total: siblingTotal } = siblingPosition(segment);
+		return (
+			<div key={segment.id} className="space-y-1">
+				<div
+					className={cn(
+						"group flex items-center gap-1 rounded-md border px-1 py-1",
+						active && "border-primary/40 bg-primary/5",
+						children.length > 0 && !active && "bg-muted/30",
+					)}
+				>
+					{children.length > 0 ? (
+						<Button
+							variant="ghost"
+							size="icon"
+							className="text-muted-foreground size-4 shrink-0"
+							aria-label={
+								collapsed
+									? `Tampilkan sub-segmen ${segment.name}`
+									: `Sembunyikan sub-segmen ${segment.name}`
+							}
+							aria-expanded={!collapsed}
+							title={collapsed ? "Tampilkan sub-segmen" : "Sembunyikan sub-segmen"}
+							onClick={() => toggleSegmentCollapsed(segment.id)}
+						>
+							{collapsed ? (
+								<ChevronRight className="size-3" />
+							) : (
+								<ChevronDown className="size-3" />
+							)}
+						</Button>
+					) : (
+						<span className="size-4 shrink-0" aria-hidden />
+					)}
+					<button
+						type="button"
+						className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left"
+						onClick={() => {
+							setFocusedSegmentId(segment.id);
+							onFocusSegment(segment);
+						}}
+						title={`Tampilkan ${segment.name} di canvas`}
+					>
+						<span
+							className="size-2.5 shrink-0 rounded-full"
+							style={{
+								backgroundColor:
+									segment.color ??
+									SEGMENT_COLOR_PALETTE[
+										siblingIndex % SEGMENT_COLOR_PALETTE.length
+									],
+							}}
+						/>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate text-[11px]" title={segment.name}>
+								<span className="text-muted-foreground tabular-nums">{label}</span>{" "}
+								{segment.name}
+							</span>
+							<span className="text-muted-foreground block text-[9px]">
+								{segment.nodeIds.length} node
+								{children.length > 0 ? ` · ${children.length} anak` : ""}
+							</span>
+						</span>
+					</button>
+					<div className="flex max-w-0 shrink-0 items-center gap-0.5 overflow-hidden opacity-0 transition-[max-width,opacity] group-hover:max-w-44 group-hover:opacity-100 group-focus-within:max-w-44 group-focus-within:opacity-100 pointer-coarse:max-w-44 pointer-coarse:opacity-100">
+						{onAddChildSegment && (
+							<Button
+								variant="ghost"
+								size="icon"
+								className="size-6"
+								aria-label={`Tambah segmen anak dari ${segment.name}`}
+								title="Tambah segmen anak"
+								onClick={() => onAddChildSegment(segment)}
+								disabled={saving}
+							>
+								<Plus className="size-3" />
+							</Button>
+						)}
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-6"
+							aria-label={`Naikkan ${segment.name}`}
+							title="Naikkan urutan"
+							onClick={() => onReorderSegment(segment, "up")}
+							disabled={siblingIndex <= 0 || saving}
+						>
+							<ArrowUp className="size-3" />
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-6"
+							aria-label={`Turunkan ${segment.name}`}
+							title="Turunkan urutan"
+							onClick={() => onReorderSegment(segment, "down")}
+							disabled={siblingIndex >= siblingTotal - 1 || saving}
+						>
+							<ArrowDown className="size-3" />
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-6"
+							aria-label={`Edit ${segment.name}`}
+							title="Edit segmen"
+							onClick={() => onEditSegment(segment)}
+							disabled={saving}
+						>
+							<Pencil className="size-3" />
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							className={cn(
+								"size-6",
+								segment.locked
+									? "text-amber-600 hover:text-amber-700"
+									: "text-muted-foreground",
+							)}
+							aria-label={
+								segment.locked
+									? `Buka kunci ${segment.name}`
+									: `Kunci ${segment.name}`
+							}
+							aria-pressed={segment.locked}
+							title={
+								segment.locked
+									? "Buka kunci — frame bisa dipindah"
+									: "Kunci — frame tidak bisa dipindah"
+							}
+							onClick={() => onToggleLock(segment)}
+							disabled={saving}
+						>
+							{segment.locked ? (
+								<Lock className="size-3" />
+							) : (
+								<Unlock className="size-3" />
+							)}
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="size-6 text-destructive"
+							aria-label={`Hapus ${segment.name}`}
+							title="Hapus segmen"
+							onClick={() => onDeleteSegment(segment)}
+							disabled={saving}
+						>
+							<Trash2 className="size-3" />
+						</Button>
+					</div>
+				</div>
+				{children.length > 0 && !collapsed && (
+					<div className="ml-2 space-y-1 border-l pl-1.5">
+						{children.map((child, index) =>
+							renderSegmentBranch(child, `${label}.${index + 1}`),
+						)}
+					</div>
+				)}
+			</div>
+		);
+	};
 
 	return (
 		<aside
@@ -594,145 +779,9 @@ export function SegmentQuickPanel({
 						</p>
 					) : (
 						<div className="space-y-1">
-							{segmentTree.map(({ segment, depth }, index) => {
-								const active = focusedSegmentId === segment.id;
-								const { index: siblingIndex, total: siblingTotal } =
-									siblingPosition(segment);
-								return (
-									<div
-										key={segment.id}
-										style={{ marginLeft: depth * 10 }}
-										className={cn(
-											"flex items-center gap-1 rounded-md border px-1 py-1",
-											active && "border-primary/40 bg-primary/5",
-											depth > 0 && "border-l-2",
-										)}
-									>
-										<button
-											type="button"
-											className="flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left"
-											onClick={() => {
-												setFocusedSegmentId(segment.id);
-												onFocusSegment(segment);
-											}}
-											title={`Tampilkan ${segment.name} di canvas`}
-										>
-											<span
-												className="size-2.5 shrink-0 rounded-full"
-												style={{
-													backgroundColor:
-														segment.color ??
-														SEGMENT_COLOR_PALETTE[
-															index % SEGMENT_COLOR_PALETTE.length
-														],
-												}}
-											/>
-											<span className="min-w-0 flex-1">
-												<span
-													className="block truncate text-[11px]"
-													title={segment.name}
-												>
-													{index + 1}. {segment.name}
-												</span>
-												<span className="text-muted-foreground block text-[9px]">
-													{segment.nodeIds.length} node
-													{segment.locked ? " · terkunci" : ""}
-												</span>
-											</span>
-										</button>
-										<div className="flex shrink-0 items-center gap-0.5">
-											{onAddChildSegment && (
-												<Button
-													variant="ghost"
-													size="icon"
-													className="size-6"
-													aria-label={`Tambah segmen anak dari ${segment.name}`}
-													title="Tambah segmen anak"
-													onClick={() => onAddChildSegment(segment)}
-													disabled={saving}
-												>
-													<Plus className="size-3" />
-												</Button>
-											)}
-											<Button
-												variant="ghost"
-												size="icon"
-												className="size-6"
-												aria-label={`Naikkan ${segment.name}`}
-												title="Naikkan urutan"
-												onClick={() => onReorderSegment(segment, "up")}
-												disabled={siblingIndex <= 0 || saving}
-											>
-												<ArrowUp className="size-3" />
-											</Button>
-											<Button
-												variant="ghost"
-												size="icon"
-												className="size-6"
-												aria-label={`Turunkan ${segment.name}`}
-												title="Turunkan urutan"
-												onClick={() => onReorderSegment(segment, "down")}
-												disabled={
-													siblingIndex >= siblingTotal - 1 || saving
-												}
-											>
-												<ArrowDown className="size-3" />
-											</Button>
-											<Button
-												variant="ghost"
-												size="icon"
-												className="size-6"
-												aria-label={`Edit ${segment.name}`}
-												title="Edit segmen"
-												onClick={() => onEditSegment(segment)}
-												disabled={saving}
-											>
-												<Pencil className="size-3" />
-											</Button>
-											<Button
-												variant="ghost"
-												size="icon"
-												className={cn(
-													"size-6",
-													segment.locked
-														? "text-amber-600 hover:text-amber-700"
-														: "text-muted-foreground",
-												)}
-												aria-label={
-													segment.locked
-														? `Buka kunci ${segment.name}`
-														: `Kunci ${segment.name}`
-												}
-												aria-pressed={segment.locked}
-												title={
-													segment.locked
-														? "Buka kunci — frame bisa dipindah"
-														: "Kunci — frame tidak bisa dipindah"
-												}
-												onClick={() => onToggleLock(segment)}
-												disabled={saving}
-											>
-												{segment.locked ? (
-													<Lock className="size-3" />
-												) : (
-													<Unlock className="size-3" />
-												)}
-											</Button>
-											<Button
-												variant="ghost"
-												size="icon"
-												className="size-6 text-destructive"
-												aria-label={`Hapus ${segment.name}`}
-												title="Hapus segmen"
-												onClick={() => onDeleteSegment(segment)}
-												disabled={saving}
-											>
-												<Trash2 className="size-3" />
-											</Button>
-										</div>
-									</div>
-								);
-							})}
+							{rootSegments.map((segment, index) =>
+								renderSegmentBranch(segment, `${index + 1}`),
+							)}
 						</div>
 					)}
 				</div>

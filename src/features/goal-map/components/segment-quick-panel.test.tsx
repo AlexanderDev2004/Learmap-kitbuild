@@ -211,9 +211,9 @@ describe("SegmentQuickPanel", () => {
 		];
 		const props = renderPanel({ segments });
 
-		expect(screen.getByText("1. Dasar OS")).toBeDefined();
-		expect(screen.getByText("2. Eksekusi Proses")).toBeDefined();
-		expect(screen.getByText("3. Manajemen Memori")).toBeDefined();
+		expect(screen.getByRole("button", { name: /^1 Dasar OS/ })).toBeDefined();
+		expect(screen.getByRole("button", { name: /^2 Eksekusi Proses/ })).toBeDefined();
+		expect(screen.getByRole("button", { name: /^3 Manajemen Memori/ })).toBeDefined();
 		expect(screen.getByRole("button", { name: "Naikkan Dasar OS" })).toHaveProperty(
 			"disabled",
 			true,
@@ -229,7 +229,7 @@ describe("SegmentQuickPanel", () => {
 		await user.click(screen.getByRole("button", { name: "Edit Eksekusi Proses" }));
 		expect(props.onEditSegment).toHaveBeenCalledWith(segments[1]);
 
-		await user.click(screen.getByRole("button", { name: /^1\. Dasar OS/ }));
+		await user.click(screen.getByRole("button", { name: /^1 Dasar OS/ }));
 		expect(props.onFocusSegment).toHaveBeenCalledWith(segments[0]);
 
 		await user.click(screen.getByRole("button", { name: "Hapus Eksekusi Proses" }));
@@ -263,8 +263,9 @@ describe("SegmentQuickPanel", () => {
 		});
 		const props = renderPanel({ segments: [child, parent] });
 
-		expect(screen.getByText("1. Dasar OS")).toBeDefined();
-		expect(screen.getByText("2. Proses")).toBeDefined();
+		expect(screen.getByRole("button", { name: /^1 Dasar OS/ })).toBeDefined();
+		expect(screen.getByRole("button", { name: /^1\.1 Proses/ })).toBeDefined();
+		expect(screen.getByText(/1 anak/)).toBeDefined();
 		// The child is reordered among its own siblings only.
 		expect(screen.getByRole("button", { name: "Naikkan Proses" })).toHaveProperty(
 			"disabled",
@@ -277,6 +278,30 @@ describe("SegmentQuickPanel", () => {
 
 		await user.click(screen.getByRole("button", { name: "Tambah segmen anak dari Dasar OS" }));
 		expect(props.onAddChildSegment).toHaveBeenCalledWith(parent);
+	});
+
+	it("melipat dan membuka kembali sub-segmen di daftar tersimpan", async () => {
+		const user = userEvent.setup();
+		const parent = makeSegment({ id: "segment-1", name: "Dasar OS", orderIndex: 0 });
+		const child = makeSegment({
+			id: "segment-2",
+			parentId: "segment-1",
+			name: "Proses",
+			orderIndex: 0,
+		});
+		renderPanel({ segments: [parent, child] });
+
+		const collapse = screen.getByRole("button", {
+			name: "Sembunyikan sub-segmen Dasar OS",
+		});
+		expect(collapse.getAttribute("aria-expanded")).toBe("true");
+		expect(screen.getByRole("button", { name: /^1\.1 Proses/ })).toBeDefined();
+
+		await user.click(collapse);
+		expect(screen.queryByRole("button", { name: /^1\.1 Proses/ })).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Tampilkan sub-segmen Dasar OS" }));
+		expect(screen.getByRole("button", { name: /^1\.1 Proses/ })).toBeDefined();
 	});
 
 	it("memakai Simpan Perubahan tanpa opsi Tambah ke Daftar saat mengedit", () => {
