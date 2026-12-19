@@ -51,6 +51,17 @@ import {
 	materialTextAtom,
 	searchOpenAtom,
 } from "@/features/goal-map/lib/atoms";
+import {
+	canRedoEditor,
+	canUndoEditor,
+	dropActionKind,
+	dropRedoTop,
+	emptyEditorHistory,
+	popRedoAction,
+	popUndoAction,
+	recordEditorAction,
+	type EditorHistory,
+} from "@/features/goal-map/lib/editor-history";
 import { assignHeaderOffsets } from "@/features/goal-map/lib/frame-header";
 import {
 	framePointToFlow,
@@ -71,6 +82,7 @@ import {
 	unionFrameBounds,
 	type FrameBounds,
 } from "@/features/goal-map/lib/segment-draft";
+import { planSegmentRestore } from "@/features/goal-map/lib/segment-restore";
 import {
 	buildSegmentChildren,
 	descendantSegmentIds,
@@ -87,7 +99,7 @@ import { SearchNodesPanel } from "@/features/kit/components/search-nodes-panel";
 import { getLayoutedElements } from "@/features/kit/lib/layout";
 import { hiddenSegmentNodeIds } from "@/features/kit/lib/segment-visibility";
 import type { Node, Edge } from "@/features/learner-map/lib/comparator";
-import { isError } from "@/hooks/use-rpc-error";
+import { isError, unwrap } from "@/hooks/use-rpc-error";
 import { useRpcMutation, useRpcQuery } from "@/hooks/use-rpc-query";
 import { useStableSerializedValue } from "@/hooks/use-stable-serialized-value";
 import { toast } from "@/lib/error-toast";
@@ -165,6 +177,51 @@ export function GoalMapEditor() {
 
 	const [snapshot, send] = useMachine(goalMapMachine);
 
+	// One chronological undo/redo log for map edits (machine history) and
+	// segment edits (server snapshots), so Mod+Z reverses whichever happened
+	// last instead of always reaching for the map history.
+	const [editorHistory, setEditorHistory] = useState<EditorHistory>(emptyEditorHistory);
+	const editorHistoryRef = useRef(editorHistory);
+	editorHistoryRef.current = editorHistory;
+	const segmentPastRef = useRef<MapSegmentOutput[][]>([]);
+	const segmentFutureRef = useRef<MapSegmentOutput[][]>([]);
+	const skipMapHistoryRef = useRef(false);
+	const undoInFlightRef = useRef(false);
+	const previousMapPointerRef = useRef(snapshot.context.pointer);
+	const historyBusyRef = useRef(false);
+
+	// The machine bumps its pointer for every user edit (and never for undo or
+	// redo); mirror those into the shared log so redo order stays correct.
+	useEffect(() => {
+		const pointer = snapshot.context.pointer;
+		if (pointer < previousMapPointerRef.current) {
+			if (undoInFlightRef.current) {
+				undoInFlightRef.current = false;
+			} else {
+				// LOADED replaced the graph and reset the machine history, so
+				// entries recorded against the old graph can no longer be applied.
+				editorHistoryRef.current = emptyEditorHistory();
+				setEditorHistory(emptyEditorHistory());
+				segmentPastRef.current = [];
+				segmentFutureRef.current = [];
+			}
+		} else if (pointer > previousMapPointerRef.current) {
+			if (skipMapHistoryRef.current) {
+				skipMapHistoryRef.current = false;
+			} else {
+				segmentFutureRef.current = [];
+				setEditorHistory((current) => recordEditorAction(current, "map"));
+			}
+		}
+		previousMapPointerRef.current = pointer;
+	}, [snapshot.context.pointer]);
+
+	const forgetSegmentHistory = useCallback(() => {
+		segmentPastRef.current = [];
+		segmentFutureRef.current = [];
+		setEditorHistory((current) => dropActionKind(current, "segment"));
+	}, []);
+
 	const nodes = snapshot.context.nodes;
 	const edges = snapshot.context.edges;
 
@@ -201,6 +258,14 @@ export function GoalMapEditor() {
 			),
 		[segments, activeConfig, configs],
 	);
+
+	// Snapshot every saved segment before a segment mutation so undo can put
+	// names, membership, order, lock, and frame boxes back as they were.
+	const recordSegmentAction = useCallback(() => {
+		segmentPastRef.current = [...segmentPastRef.current, segments ?? []];
+		segmentFutureRef.current = [];
+		setEditorHistory((current) => recordEditorAction(current, "segment"));
+	}, [segments]);
 	const { data: topics, isLoading: topicsLoading } = useRpcQuery(TopicRpc.listTopics());
 	const { data: kitStatus } = useRpcQuery({
 		...KitRpc.getKitStatus(goalMapId),
@@ -512,11 +577,67 @@ export function GoalMapEditor() {
 		showSuccess: true,
 		successMessage: "Segment deleted",
 		onSuccess: () => {
+			// Deleting is final: the server has no undelete endpoint, so older
+			// snapshots that still contain the segment can no longer be applied.
+			forgetSegmentHistory();
 			void queryClient.invalidateQueries({
 				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
 			});
 		},
 	});
+
+	// Undo can remove a segment that a replayed snapshot did not contain (undo
+	// of a create). That delete is silent; the toast would describe an action
+	// the teacher never took.
+	const undoDeleteSegmentMutation = useRpcMutation(GoalMapRpc.deleteSegment(), {
+		operation: "delete segment",
+		showSuccess: false,
+		onSuccess: () => {
+			void queryClient.invalidateQueries({
+				queryKey: GoalMapRpc.listSegments({ goalMapId }).queryKey,
+			});
+		},
+	});
+
+	const applySegmentSnapshot = useCallback(
+		async (target: MapSegmentOutput[], direction: "undo" | "redo") => {
+			if (historyBusyRef.current) return;
+			historyBusyRef.current = true;
+			try {
+				// Read the server state right before diffing: a frame drag only
+				// invalidates the list query, so cached segments may still hold the
+				// box the teacher just moved. The fresh list is also what the
+				// opposite stack needs to replay this step later.
+				const latest =
+					unwrap(await queryClient.fetchQuery(GoalMapRpc.listSegments({ goalMapId }))) ??
+					[];
+				const plan = planSegmentRestore(latest, target);
+				// Removing a segment soft-deletes it and the server cannot revive
+				// that row, so an undone creation has no redo step.
+				const replayable = plan.removeIds.length === 0;
+				if (replayable) {
+					if (direction === "undo") {
+						segmentFutureRef.current = [...segmentFutureRef.current, latest];
+					} else {
+						segmentPastRef.current = [...segmentPastRef.current, latest];
+					}
+				}
+				for (const id of plan.removeIds) {
+					await undoDeleteSegmentMutation.mutateAsync({ id });
+				}
+				for (const update of plan.updates) {
+					await saveSegmentsMutation.mutateAsync({ goalMapId, ...update });
+				}
+				return replayable;
+			} catch {
+				// useRpcMutation already surfaced the error.
+				return false;
+			} finally {
+				historyBusyRef.current = false;
+			}
+		},
+		[goalMapId, queryClient, saveSegmentsMutation, undoDeleteSegmentMutation],
+	);
 	// The mutation result object changes every render, so frame nodes read it
 	// through a ref instead of rebuilding whenever mutation state updates.
 	const deleteFrameMutationRef = useRef(deleteFrameMutation);
@@ -545,6 +666,7 @@ export function GoalMapEditor() {
 	const toggleSegmentLock = useCallback(
 		(segment: MapSegmentOutput) => {
 			const nextLocked = !segment.locked;
+			recordSegmentAction();
 			saveFrameMutation.mutate({
 				goalMapId,
 				id: segment.id,
@@ -557,7 +679,7 @@ export function GoalMapEditor() {
 			});
 			toast.success(nextLocked ? "Segmen dikunci" : "Kunci segmen dibuka");
 		},
-		[segments, goalMapId, saveFrameMutation],
+		[segments, goalMapId, saveFrameMutation, recordSegmentAction],
 	);
 
 	// Pen-drawn outlines carry draggable vertices. Edits update a live override
@@ -597,6 +719,7 @@ export function GoalMapEditor() {
 				w: next.width,
 				h: next.height,
 			};
+			recordSegmentAction();
 			setPolygonOverrides((prev) => ({ ...prev, [segmentId]: next.points }));
 			setFrameBounds((prev) => ({ ...prev, [segmentId]: nextBounds }));
 			saveFrameMutation.mutate({
@@ -611,7 +734,7 @@ export function GoalMapEditor() {
 				framePolygon: next.points,
 			});
 		},
-		[goalMapId, revertFramePolygon, saveFrameMutation, segments],
+		[goalMapId, revertFramePolygon, saveFrameMutation, segments, recordSegmentAction],
 	);
 
 	const changeDraftPolygon = useCallback((points: FramePoint[]) => {
@@ -754,8 +877,38 @@ export function GoalMapEditor() {
 			);
 
 			// Frame moves/resizes update local bounds state (not the machine);
-			// they persist to the segment when the gesture ends.
+			// they persist to the segment when the gesture ends. The snapshot is
+			// taken here, before that write, so undo restores the previous box.
 			if (frameChanges.length > 0) {
+				const gestureEnded = frameChanges.some(
+					(change) =>
+						(change.type === "position" && change.dragging === false) ||
+						(change.type === "dimensions" && change.resizing === false),
+				);
+				// A plain click on a frame also ends a "gesture"; only record an
+				// undo step when the box actually moved.
+				const boundsChanged = frameChanges.some((change) => {
+					const segmentId = change.id.slice("segment-frame-".length);
+					const stored = segments?.find(
+						(segment) => segment.id === segmentId,
+					)?.frameBounds;
+					if (change.type === "position" && change.position) {
+						return (
+							!stored ||
+							Math.abs(stored.x - change.position.x) > 0.5 ||
+							Math.abs(stored.y - change.position.y) > 0.5
+						);
+					}
+					if (change.type === "dimensions" && change.dimensions) {
+						return (
+							!stored ||
+							Math.abs(stored.w - (change.dimensions.width ?? stored.w)) > 0.5 ||
+							Math.abs(stored.h - (change.dimensions.height ?? stored.h)) > 0.5
+						);
+					}
+					return false;
+				});
+				if (gestureEnded && boundsChanged) recordSegmentAction();
 				setFrameBounds((prev) => {
 					const next = { ...prev };
 					let persistedId: string | null = null;
@@ -799,7 +952,16 @@ export function GoalMapEditor() {
 			const next = applyNodeChanges(other, stableNodes);
 			send({ type: "SET_NODES", nodes: next });
 		},
-		[stableNodes, send, persistFrameBounds, getNodes, activeSegments, editingLocked],
+		[
+			stableNodes,
+			send,
+			persistFrameBounds,
+			getNodes,
+			activeSegments,
+			editingLocked,
+			recordSegmentAction,
+			segments,
+		],
 	);
 
 	const onEdgesChange = useCallback(
@@ -1667,6 +1829,7 @@ export function GoalMapEditor() {
 			const neighbor = siblings[index + (direction === "up" ? -1 : 1)];
 			if (index < 0 || !neighbor) return;
 
+			recordSegmentAction();
 			setSavingSegments(true);
 			try {
 				const results = await Promise.all([
@@ -1699,7 +1862,7 @@ export function GoalMapEditor() {
 				setSavingSegments(false);
 			}
 		},
-		[activeSegments, goalMapId, saveSegmentsMutation],
+		[activeSegments, goalMapId, saveSegmentsMutation, recordSegmentAction],
 	);
 
 	const savePanelSegments = useCallback(async () => {
@@ -1756,6 +1919,7 @@ export function GoalMapEditor() {
 			return;
 		}
 
+		recordSegmentAction();
 		setSavingSegments(true);
 		try {
 			for (const item of items) {
@@ -1794,6 +1958,7 @@ export function GoalMapEditor() {
 		draftFrameBounds,
 		goalMapId,
 		saveSegmentsMutation,
+		recordSegmentAction,
 	]);
 
 	const closeSegmentPanel = useCallback(() => {
@@ -2193,8 +2358,50 @@ export function GoalMapEditor() {
 	);
 
 	// ── Keyboard shortcuts ────────────────────────────────────
-	const handleUndo = useCallback(() => send({ type: "UNDO" }), [send]);
-	const handleRedo = useCallback(() => send({ type: "REDO" }), [send]);
+	// Undo walks the shared log: a map entry goes to the machine history, a
+	// segment entry replays the previous segment snapshot through the RPCs.
+	const handleUndo = useCallback(() => {
+		if (historyBusyRef.current) return;
+		const popped = popUndoAction(editorHistoryRef.current);
+		if (!popped) return;
+		editorHistoryRef.current = popped.history;
+		setEditorHistory(popped.history);
+		if (popped.kind === "map") {
+			if (snapshot.context.pointer > 0) {
+				undoInFlightRef.current = true;
+				send({ type: "UNDO" });
+			}
+			return;
+		}
+		const target = segmentPastRef.current.at(-1);
+		if (!target) return;
+		segmentPastRef.current = segmentPastRef.current.slice(0, -1);
+		void (async () => {
+			const replayable = await applySegmentSnapshot(target, "undo");
+			if (!replayable) {
+				setEditorHistory((current) => dropRedoTop(current));
+			}
+		})();
+	}, [applySegmentSnapshot, send, snapshot.context.pointer]);
+
+	const handleRedo = useCallback(() => {
+		if (historyBusyRef.current) return;
+		const popped = popRedoAction(editorHistoryRef.current);
+		if (!popped) return;
+		editorHistoryRef.current = popped.history;
+		setEditorHistory(popped.history);
+		if (popped.kind === "map") {
+			if (snapshot.context.pointer < snapshot.context.history.length - 1) {
+				skipMapHistoryRef.current = true;
+				send({ type: "REDO" });
+			}
+			return;
+		}
+		const target = segmentFutureRef.current.at(-1);
+		if (!target) return;
+		segmentFutureRef.current = segmentFutureRef.current.slice(0, -1);
+		void applySegmentSnapshot(target, "redo");
+	}, [applySegmentSnapshot, send, snapshot.context.history.length, snapshot.context.pointer]);
 
 	// React Flow reports the authoritative selection here; mirror it into
 	// selectedIdSet so the Frame/Unframe/Delete toolbar state stays correct.
@@ -2212,8 +2419,8 @@ export function GoalMapEditor() {
 		[segmentDraft],
 	);
 
-	const canUndo = snapshot.context.pointer > 0;
-	const canRedo = snapshot.context.pointer < snapshot.context.history.length - 1;
+	const canUndo = canUndoEditor(editorHistory);
+	const canRedo = canRedoEditor(editorHistory);
 
 	const handleEscape = useCallback(() => {
 		if (reviewMode) {

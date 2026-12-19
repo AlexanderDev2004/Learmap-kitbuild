@@ -143,6 +143,11 @@ of the goal map editor:
    belongs to another segment, the panel asks **Pindahkan** or **Batal** before
    moving it.
 
+Segment edits share the editor's undo history with map edits: `Mod+Z` undoes the
+last action, whether it moved a frame, changed membership, reordered, or locked
+a segment, and `Mod+Shift+Z` (or `Mod+Y`) redoes it. Deleting a segment is final;
+it is not added to that history.
+
 The gear icon in the panel opens the advanced **Segments** dialog for
 configuration CRUD, Auto Depth-Topic, and importing canvas frames. A
 configuration used by a live assignment shows a warning; duplicate it instead
