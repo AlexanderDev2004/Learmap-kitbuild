@@ -1,6 +1,6 @@
 import { Handle, type Node, type NodeProps, Position, useReactFlow } from "@xyflow/react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { Pencil, Trash2 } from "lucide-react";
+import { Check, Pencil, Trash2 } from "lucide-react";
 import { memo } from "react";
 
 import { contextMenuAtom, editNodeAtom } from "@/features/goal-map/lib/atoms";
@@ -143,8 +143,19 @@ function TextNodeComponent({ id, data, selected }: Partial<NodeProps<Node<TextNo
 				"w-fit min-h-12 min-w-24 max-w-52 rounded-md px-3 py-2 shadow-sm ring-2 transition-all duration-150 relative flex items-center justify-center",
 				colorClasses.container,
 				isActive && "ring-4 scale-105 z-50 shadow-lg",
+				data?.segmentSelected &&
+					"ring-4 ring-primary ring-offset-2 ring-offset-background z-10 shadow-lg",
 			)}
+			data-segment-selected={data?.segmentSelected ? "true" : undefined}
 		>
+			{data?.segmentSelected && (
+				<span
+					className="bg-primary text-primary-foreground pointer-events-none absolute -top-2.5 -left-2.5 z-20 flex size-5 items-center justify-center rounded-full shadow"
+					aria-hidden
+				>
+					<Check className="size-3" />
+				</span>
+			)}
 			{/* Toolbar — shown when selected and not read-only */}
 			{selected && !readOnly && (
 				<div className="absolute -top-4 right-1/2 translate-x-1/2 z-20 flex items-center gap-0.5 rounded-md border bg-background p-0.5 shadow-md">

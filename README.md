@@ -126,8 +126,11 @@ of the goal map editor:
 
 1. Press **Tambah Segmen**. The panel shows the active configuration and a
    default name such as `Segmen 1`; change the name and color if needed.
-2. Click concepts on the canvas to add or remove them. Links between selected
-   concepts are included automatically; click a link on the canvas to toggle it.
+2. Click concepts on the canvas to add or remove them. Selected concepts and
+   links get a primary ring, a check badge, and a bold label so the canvas
+   matches the **Komponen segmen** list, where each item has a pencil to edit
+   it. Links between selected concepts are included automatically; click a
+   link on the canvas to toggle it.
 3. A frame preview follows the selection. Drag or resize it to adjust the
    bounds that will be saved.
 4. Press **Tambah ke Daftar** to stage more than one segment, then **Simpan

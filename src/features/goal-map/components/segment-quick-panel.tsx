@@ -629,10 +629,10 @@ export function SegmentQuickPanel({
 						<p className="text-muted-foreground flex items-start gap-1 text-[10px] leading-4">
 							<Bold className="mt-0.5 size-3 shrink-0" aria-hidden />
 							<span>
-								Klik konsep atau link di canvas untuk memilih (teks tebal =
-								terpilih, klik lagi untuk membatalkan). Komponen terpilih masuk
-								daftar ini dan bisa diedit lewat ikon pensil. Link ikut otomatis
-								saat kedua konsepnya dipilih.
+								Klik konsep atau link di canvas untuk memilih (bergaris tebal +
+								centang = terpilih, klik lagi untuk membatalkan). Komponen terpilih
+								masuk daftar ini dan bisa diedit lewat ikon pensil. Link ikut
+								otomatis saat kedua konsepnya dipilih.
 							</span>
 						</p>
 

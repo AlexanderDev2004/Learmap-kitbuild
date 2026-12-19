@@ -1221,21 +1221,13 @@ export function GoalMapEditor() {
 					const draftSelected = draftSelectedNodeIds.has(n.id);
 					return {
 						...n,
-						// Draft membership is rendered as an outline + bold label, not
-						// React Flow selection. Keeping it out of React Flow's selection
-						// state avoids a controlled select/deselect loop when the draft
-						// closes.
+						// Draft membership is rendered by the node itself (ring, check
+						// badge, bold label), not React Flow selection. Keeping it out
+						// of React Flow's selection state avoids a controlled
+						// select/deselect loop when the draft closes.
 						data: draftSelected ? { ...n.data, segmentSelected: true } : n.data,
 						selected: false,
 						selectable: false,
-						style: draftSelected
-							? {
-									...n.style,
-									outline: "2px solid var(--primary)",
-									outlineOffset: 2,
-									borderRadius: 8,
-								}
-							: n.style,
 					};
 				}
 				return selectedIdSet.has(n.id) ? { ...n, selected: true } : n;
@@ -1281,7 +1273,9 @@ export function GoalMapEditor() {
 					...edge,
 					selected: false,
 					selectable: false,
-					style: included ? { ...edge.style, strokeWidth: 5 } : edge.style,
+					style: included
+						? { ...edge.style, stroke: "var(--primary)", strokeWidth: 5 }
+						: edge.style,
 				};
 			});
 		}
