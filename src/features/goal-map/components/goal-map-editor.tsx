@@ -286,6 +286,18 @@ export function GoalMapEditor() {
 	const reviewReady = !isNewMap && reviewOwnerId !== null;
 
 	const [segmentsOpen, setSegmentsOpen] = useState(false);
+	// Live rotation while the handle is dragged; cleared once the server
+	// returns the same angle so saved data becomes the source of truth again.
+	const [rotationOverrides, setRotationOverrides] = useState<Record<string, number>>({});
+	const rotationOverridesRef = useRef(rotationOverrides);
+	rotationOverridesRef.current = rotationOverrides;
+	// Live box while a rotated frame is resized from its own overlay handles;
+	// cleared once the saved bounds match so stored data wins again.
+	const [rotatedResizeOverrides, setRotatedResizeOverrides] = useState<
+		Record<string, FrameBounds>
+	>({});
+	const rotatedResizeOverridesRef = useRef(rotatedResizeOverrides);
+	rotatedResizeOverridesRef.current = rotatedResizeOverrides;
 	const [penMode, setPenMode] = useState(false);
 	const [configForm, setConfigForm] = useState<{
 		mode: "create" | "rename";
@@ -1257,19 +1269,6 @@ export function GoalMapEditor() {
 	const [polygonOverrides, setPolygonOverrides] = useState<Record<string, FramePoint[]>>({});
 	const polygonOverridesRef = useRef(polygonOverrides);
 	polygonOverridesRef.current = polygonOverrides;
-	// Live rotation while the handle is dragged; cleared once the server
-	// returns the same angle so saved data becomes the source of truth again.
-	const [rotationOverrides, setRotationOverrides] = useState<Record<string, number>>({});
-	const rotationOverridesRef = useRef(rotationOverrides);
-	rotationOverridesRef.current = rotationOverrides;
-	// Live box while a rotated frame is resized from its own overlay handles;
-	// cleared once the saved bounds match so stored data wins again.
-	const [rotatedResizeOverrides, setRotatedResizeOverrides] = useState<
-		Record<string, FrameBounds>
-	>({});
-	const rotatedResizeOverridesRef = useRef(rotatedResizeOverrides);
-	rotatedResizeOverridesRef.current = rotatedResizeOverrides;
-
 	useEffect(() => {
 		if (!segments) return;
 		setRotatedResizeOverrides((prev) => {
