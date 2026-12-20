@@ -290,7 +290,7 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 									</div>
 									<p className="text-xs text-muted-foreground">
 										{ctx.config.configPolicy === "pinned"
-											? "Siswa langsung masuk ke konfigurasi yang dipilih guru."
+											? "Siswa tetap memilih setelah pre-test; konfigurasi yang dipilih guru ditampilkan lebih dulu."
 											: "Setelah pre-test, siswa memilih salah satu konfigurasi yang ditawarkan."}
 									</p>
 								</div>

@@ -45,9 +45,9 @@ function LearnerMapPage() {
 		return <LearnerMapSkeleton />;
 	}
 
-	// The chooser sits between the pre-test and the canvas: a pinned assignment
-	// resolves straight to its design, a real choice is asked once, and a
-	// student who skipped the pre-test is sent back to it.
+	// The chooser sits between the pre-test and the canvas: a real choice is
+	// asked once (even when the teacher pinned a design), a single option opens
+	// directly, and a student who skipped the pre-test is sent back to it.
 	if (data?.segmentation.status === "pre-test-required") {
 		return (
 			<PreTestRequiredNotice
@@ -62,6 +62,7 @@ function LearnerMapPage() {
 				assignmentId={assignmentId}
 				options={data.segmentation.options}
 				allowFullMap={data.segmentation.allowFullMap}
+				attemptCounts={data.segmentation.attemptCounts}
 			/>
 		);
 	}

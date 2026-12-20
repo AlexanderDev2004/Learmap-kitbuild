@@ -1,6 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRightIcon, FlaskConicalIcon, LayersIcon, MapIcon } from "lucide-react";
+import {
+	ArrowRightIcon,
+	CheckCircle2Icon,
+	FlaskConicalIcon,
+	LayersIcon,
+	MapIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -24,10 +30,13 @@ export function SegmentConfigChooser({
 	assignmentId,
 	options,
 	allowFullMap,
+	attemptCounts = {},
 }: {
 	assignmentId: string;
 	options: readonly ChooserOption[];
 	allowFullMap: boolean;
+	/** Submitted attempts per treatment: configuration id or "full" → count. */
+	attemptCounts?: Readonly<Record<string, number>>;
 }) {
 	const queryClient = useQueryClient();
 	const [selected, setSelected] = useState<string | null>(null);
@@ -48,6 +57,18 @@ export function SegmentConfigChooser({
 			},
 		);
 	};
+
+	const completedBadge = (count: number) =>
+		count > 0 ? (
+			<Badge
+				variant="outline"
+				className="gap-1 border-success/30 bg-success/5 text-xs text-success"
+				title={`Sudah dikerjakan ${count} kali`}
+			>
+				<CheckCircle2Icon className="size-3" />
+				Sudah dikerjakan · {count}×
+			</Badge>
+		) : null;
 
 	const optionClass = (value: string) =>
 		cn(
@@ -82,11 +103,12 @@ export function SegmentConfigChooser({
 								/>
 								<MapIcon className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
 								<span className="min-w-0 flex-1">
-									<span className="flex items-center gap-2">
+									<span className="flex flex-wrap items-center gap-2">
 										<span className="font-medium">Full Kit-Build</span>
 										<Badge variant="outline" className="text-xs">
 											Tanpa segmentasi
 										</Badge>
+										{completedBadge(attemptCounts.full ?? 0)}
 									</span>
 									<span className="mt-1 block text-sm text-muted-foreground">
 										Seluruh peta konsep sekaligus, tanpa bar segmen.
@@ -110,6 +132,7 @@ export function SegmentConfigChooser({
 										<Badge variant="secondary" className="text-xs">
 											{option.segmentCount} segmen
 										</Badge>
+										{completedBadge(attemptCounts[option.id] ?? 0)}
 									</span>
 									<span className="mt-1 block text-sm text-muted-foreground">
 										Mengerjakan peta selangkah demi selangkah mengikuti segmen

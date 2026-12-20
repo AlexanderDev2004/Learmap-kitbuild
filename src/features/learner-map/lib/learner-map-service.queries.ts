@@ -22,11 +22,13 @@ import { cohortMembers, user } from "@/server/db/schema/auth-schema";
 
 import { EdgeSchema, NodeSchema } from "./comparator";
 import {
+	effectiveSegmentationOffer,
 	type ConfigSelection,
 	GetAssignmentForStudentInput,
 	GetDiagnosisInput,
 	GetPeerStatsInput,
 	GoalMapNotFoundError,
+	readCompletedTreatmentCounts,
 	requireAssignmentMembership,
 	resolveLearnerSegmentation,
 } from "./learner-map-service.shared";
@@ -237,6 +239,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 				configSelection: sql<string | null>`learner_maps.config_selection`.as(
 					"learner_map_config_selection",
 				),
+				completedTreatmentCounts: learnerMaps.completedTreatmentCounts,
 			},
 		})
 		.from(assignments)
@@ -328,24 +331,29 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 		configId: string | null;
 	};
 	const segmentRows = segments as LearnerSegmentRow[];
-	const allowedConfigIds = Array.isArray(result.assignment.allowedConfigIds)
-		? result.assignment.allowedConfigIds
+	const mapConfigRows = yield* db
+		.select({ id: segmentConfigs.id, name: segmentConfigs.name })
+		.from(segmentConfigs)
+		.where(
+			and(
+				eq(segmentConfigs.goalMapId, result.assignment.goalMapId),
+				isNull(segmentConfigs.deletedAt),
+			),
+		)
+		.orderBy(asc(segmentConfigs.orderIndex), asc(segmentConfigs.createdAt));
+	const storedAllowedConfigIds = Array.isArray(result.assignment.allowedConfigIds)
+		? result.assignment.allowedConfigIds.filter((id): id is string => typeof id === "string")
 		: [];
-	const offeredConfigRows =
-		allowedConfigIds.length > 0
-			? yield* db
-					.select({ id: segmentConfigs.id, name: segmentConfigs.name })
-					.from(segmentConfigs)
-					.where(
-						and(
-							inArray(segmentConfigs.id, allowedConfigIds),
-							eq(segmentConfigs.goalMapId, result.assignment.goalMapId),
-							isNull(segmentConfigs.deletedAt),
-						),
-					)
-			: [];
-	const offeredConfigs = allowedConfigIds.flatMap((id) => {
-		const config = offeredConfigRows.find((row) => row.id === id);
+	const offer = effectiveSegmentationOffer(
+		{
+			allowedConfigIds: storedAllowedConfigIds,
+			configPolicy: result.assignment.configPolicy,
+			allowFullMap: result.assignment.allowFullMap,
+		},
+		mapConfigRows.map((row) => row.id),
+	);
+	const offeredConfigs = offer.allowedConfigIds.flatMap((id) => {
+		const config = mapConfigRows.find((row) => row.id === id);
 		if (!config) return [];
 		return [
 			{
@@ -374,11 +382,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 		: false;
 
 	const segmentation = resolveLearnerSegmentation({
-		offer: {
-			allowedConfigIds,
-			configPolicy: result.assignment.configPolicy,
-			allowFullMap: result.assignment.allowFullMap,
-		},
+		offer,
 		offeredConfigIds: offeredConfigs.map((config) => config.id),
 		stored: {
 			selection: (result.learnerMap?.configSelection as ConfigSelection | null) ?? null,
@@ -409,8 +413,11 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			selection: segmentation.selection,
 			configId: segmentation.configId,
 			preTestRequired,
-			allowFullMap: result.assignment.allowFullMap,
+			allowFullMap: offer.allowFullMap,
 			options: offeredConfigs,
+			attemptCounts: readCompletedTreatmentCounts(
+				result.learnerMap?.completedTreatmentCounts,
+			),
 		},
 		learnerMap: result.learnerMap
 			? {

@@ -129,7 +129,7 @@ export const assignments = sqliteTable(
 			.$type<string[]>()
 			.notNull()
 			.default(sql`'[]'`),
-		// "pinned": every learner gets the single offered configuration.
+		// "pinned": the teacher's single configuration leads the learner's chooser.
 		// "student-choice": the learner picks one of the offered configurations.
 		configPolicy: text("config_policy", { enum: ["pinned", "student-choice"] })
 			.notNull()
@@ -290,6 +290,13 @@ export const learnerMaps = sqliteTable(
 		}),
 		configSelection: text("config_selection", { enum: ["full", "pinned", "chosen"] }),
 		configChosenAt: integer("config_chosen_at", { mode: "timestamp_ms" }),
+		// How many submitted attempts this learner spent on each treatment, keyed
+		// by configuration id or "full". Kept across attempts so the chooser can
+		// mark designs as done and show their attempt counts.
+		completedTreatmentCounts: text("completed_treatment_counts", { mode: "json" })
+			.$type<Record<string, number>>()
+			.notNull()
+			.default(sql`'{}'`),
 		submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
 		...timestamps,
 	},

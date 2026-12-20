@@ -289,7 +289,7 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 							<CardTitle>Segmentation</CardTitle>
 							<CardDescription>
 								{assignment.configPolicy === "pinned"
-									? "Learners work on the configuration the teacher pinned."
+									? "Learners pick a configuration after the pre-test; the teacher's pinned design is listed first."
 									: "Learners pick one of the offered configurations after the pre-test."}
 							</CardDescription>
 						</CardHeader>

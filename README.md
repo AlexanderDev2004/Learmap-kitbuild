@@ -232,9 +232,10 @@ Press **Create Assignment** and follow the 4-step wizard:
 4. **Assignment** â€” choose the target cohorts and/or individual students.
 
 At step 2 you can offer one or more configurations and optionally **Full
-Kit-Build**, then choose **Dipilih guru (pinned)** or **Siswa memilih**. A
-pinned assignment sends every student straight to the chosen configuration;
-with student choice, the chooser appears after the pre-test.
+Kit-Build**, then choose **Dipilih guru (pinned)** or **Siswa memilih**. Both
+policies show the chooser after the pre-test: a pinned design is listed first
+and the rest of the map's configurations follow, while **Siswa memilih** lists
+only the configurations the teacher picked.
 
 Students only see assignments targeted at them (via their cohort membership or
 directly), so make sure the students are members of the chosen cohorts
@@ -246,7 +247,10 @@ Student view (`tanaka@kitbuild.mail` in the demo data):
 
 If the assignment offers choices, a configuration chooser appears after the
 Pre-Test. Pick **Full Kit-Build** to work on the whole map, or one of the
-offered configurations to work through its segments.
+offered configurations to work through its segments. A configuration the
+student already submitted in an earlier attempt is marked **Sudah dikerjakan**
+with its attempt count so the remaining designs are easy to spot; it can still
+be chosen again.
 
 1. **My Assignments** lists the targeted assignments with the current phase
    badge. Open one to see the four-phase flow:

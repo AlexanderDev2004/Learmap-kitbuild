@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { randomString, safeParseJson } from "@/lib/utils";
@@ -18,12 +18,15 @@ import { compareMaps, EdgeSchema, NodeSchema } from "./comparator";
 import {
 	AssignmentNotFoundError,
 	ChooseSegmentConfigInput,
+	effectiveSegmentationOffer,
 	GoalMapNotFoundError,
 	LearnerMapAlreadySubmittedError,
 	LearnerMapNotFoundError,
 	NoPreviousAttemptError,
 	PreviousAttemptNotSubmittedError,
 	RecordSegmentActivityInput,
+	readCompletedTreatmentCounts,
+	recordCompletedAttempt,
 	requireAssignmentCondition,
 	requireAssignmentMembership,
 	resolveLearnerSegmentation,
@@ -34,21 +37,15 @@ import {
 	SubmitControlTextInput,
 } from "./learner-map-service.shared";
 
-/** Configurations of the map that still exist, among those the assignment offers. */
-const existingOfferedConfigIds = (goalMapId: string, allowedConfigIds: readonly string[]) =>
+/** Live configurations of a goal map, in the order the editor lists them. */
+const liveMapConfigIds = (goalMapId: string) =>
 	Effect.gen(function* () {
-		if (allowedConfigIds.length === 0) return [];
 		const db = yield* Database;
 		const rows = yield* db
 			.select({ id: segmentConfigs.id })
 			.from(segmentConfigs)
-			.where(
-				and(
-					inArray(segmentConfigs.id, [...allowedConfigIds]),
-					eq(segmentConfigs.goalMapId, goalMapId),
-					isNull(segmentConfigs.deletedAt),
-				),
-			);
+			.where(and(eq(segmentConfigs.goalMapId, goalMapId), isNull(segmentConfigs.deletedAt)))
+			.orderBy(asc(segmentConfigs.orderIndex), asc(segmentConfigs.createdAt));
 		return rows.map((row) => row.id);
 	});
 
@@ -128,20 +125,21 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 		configChosenAt?: Date;
 	} = {};
 	if (!existing?.configSelection) {
-		const allowedConfigIds = Array.isArray(assignment.allowedConfigIds)
+		const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
 			? assignment.allowedConfigIds
 			: [];
-		const offeredConfigIds = yield* existingOfferedConfigIds(
-			assignment.goalMapId,
-			allowedConfigIds,
-		);
-		const resolution = resolveLearnerSegmentation({
-			offer: {
-				allowedConfigIds,
+		const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
+		const offer = effectiveSegmentationOffer(
+			{
+				allowedConfigIds: storedAllowedConfigIds,
 				configPolicy: assignment.configPolicy,
 				allowFullMap: assignment.allowFullMap,
 			},
-			offeredConfigIds,
+			mapConfigIds,
+		);
+		const resolution = resolveLearnerSegmentation({
+			offer,
+			offeredConfigIds: mapConfigIds,
 			stored: { selection: null, configId: null },
 			preTestRequired: false,
 		});
@@ -229,9 +227,22 @@ export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
 
 	yield* requireAssignmentMembership(userId, input.assignmentId);
 
-	// A pinned assignment never goes through the chooser, so nothing may be
-	// recorded for it; this closes the direct-API path around the UI.
-	if (assignment.configPolicy === "pinned") {
+	const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
+		? assignment.allowedConfigIds
+		: [];
+	const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
+	const offer = effectiveSegmentationOffer(
+		{
+			allowedConfigIds: storedAllowedConfigIds,
+			configPolicy: assignment.configPolicy,
+			allowFullMap: assignment.allowFullMap,
+		},
+		mapConfigIds,
+	);
+
+	// A single-option assignment never goes through the chooser, so nothing may
+	// be recorded for it; this closes the direct-API path around the UI.
+	if (offer.configPolicy === "pinned") {
 		return yield* new SegmentChoiceError({
 			message: "Konfigurasi tugas ini sudah ditentukan guru.",
 			code: "PINNED",
@@ -297,9 +308,7 @@ export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
 		});
 	}
 
-	const allowedConfigIds = Array.isArray(assignment.allowedConfigIds)
-		? assignment.allowedConfigIds
-		: [];
+	const allowedConfigIds = offer.allowedConfigIds;
 
 	if (input.configId) {
 		if (!allowedConfigIds.includes(input.configId)) {
@@ -325,7 +334,7 @@ export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
 				code: "NOT_OFFERED",
 			});
 		}
-	} else if (!assignment.allowFullMap) {
+	} else if (!offer.allowFullMap) {
 		return yield* new SegmentChoiceError({
 			message: "Full Kit-Build tidak ditawarkan untuk tugas ini.",
 			code: "NOT_OFFERED",
@@ -428,11 +437,20 @@ export const submitLearnerMap = Effect.fn("submitLearnerMap")(function* (
 
 	const diagnosis = compareMaps(goalMapNodes, goalMapEdges, learnerNodes, learnerEdges);
 
+	const completedTreatmentCounts = recordCompletedAttempt(
+		readCompletedTreatmentCounts(learnerMap.completedTreatmentCounts),
+		{
+			segmentConfigId: learnerMap.segmentConfigId,
+			configSelection: learnerMap.configSelection,
+		},
+	);
+
 	yield* db
 		.update(learnerMaps)
 		.set({
 			status: "submitted",
 			submittedAt: new Date(),
+			completedTreatmentCounts,
 		})
 		.where(and(eq(learnerMaps.id, learnerMap.id), eq(learnerMaps.status, "draft")));
 
@@ -496,8 +514,12 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 			status: "draft",
 			attempt: existing.attempt + 1,
 			submittedAt: null,
-			// New attempt measures its own build duration and picks its own
-			// treatment; the previous attempt's choice must not carry over.
+			// A new attempt starts from the bare kit and picks its own treatment;
+			// the previous map, choice, and diagnosis must not carry over, while
+			// completedTreatmentCounts remembers what the learner already did.
+			nodes: null,
+			edges: null,
+			controlText: null,
 			firstInteractionAt: null,
 			segmentConfigId: null,
 			configSelection: null,
@@ -514,6 +536,8 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 	if (afterRow[0]?.status !== "draft") {
 		return yield* new PreviousAttemptNotSubmittedError({ learnerMapId: existing.id });
 	}
+
+	yield* db.delete(diagnoses).where(eq(diagnoses.learnerMapId, existing.id));
 
 	return true;
 });

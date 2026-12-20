@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+	effectiveSegmentationOffer,
 	mapStudyGroupToCondition,
+	readCompletedTreatmentCounts,
+	recordCompletedAttempt,
 	type SegmentationOffer,
 	resolveLearnerSegmentation,
 } from "./learner-map-service.shared";
@@ -40,7 +43,22 @@ describe("resolveLearnerSegmentation", () => {
 		).toEqual({ status: "ready", selection: "pinned", configId: "cfg-a" });
 	});
 
-	it("keeps a pinned assignment pinned even if the attempt stored Full", () => {
+	it("asks a pinned assignment with Full as a real choice", () => {
+		expect(
+			resolveLearnerSegmentation({
+				offer: offer({
+					allowedConfigIds: ["cfg-a"],
+					configPolicy: "pinned",
+					allowFullMap: true,
+				}),
+				offeredConfigIds: ["cfg-a"],
+				stored: { selection: null, configId: null },
+				preTestRequired: false,
+			}),
+		).toEqual({ status: "choice-required", selection: null, configId: null });
+	});
+
+	it("honors a stored Full on a pinned assignment when Full is allowed", () => {
 		expect(
 			resolveLearnerSegmentation({
 				offer: offer({
@@ -52,7 +70,7 @@ describe("resolveLearnerSegmentation", () => {
 				stored: { selection: "full", configId: null },
 				preTestRequired: false,
 			}),
-		).toEqual({ status: "ready", selection: "pinned", configId: "cfg-a" });
+		).toEqual({ status: "ready", selection: "full", configId: null });
 	});
 
 	it("opens Full for a pinned assignment that offers no configuration", () => {
@@ -151,6 +169,123 @@ describe("resolveLearnerSegmentation", () => {
 				preTestRequired: false,
 			}),
 		).toEqual({ status: "ready", selection: "full", configId: null });
+	});
+});
+
+describe("effectiveSegmentationOffer", () => {
+	it("offers every live configuration when the assignment names none", () => {
+		expect(
+			effectiveSegmentationOffer(
+				{ allowedConfigIds: [], configPolicy: "pinned", allowFullMap: true },
+				["cfg-a", "cfg-b"],
+			),
+		).toEqual({
+			allowedConfigIds: ["cfg-a", "cfg-b"],
+			configPolicy: "student-choice",
+			allowFullMap: true,
+		});
+	});
+
+	it("lists the pinned design first and offers the rest of the map", () => {
+		expect(
+			effectiveSegmentationOffer(
+				{
+					allowedConfigIds: ["cfg-b"],
+					configPolicy: "pinned",
+					allowFullMap: false,
+				},
+				["cfg-a", "cfg-b"],
+			),
+		).toEqual({
+			allowedConfigIds: ["cfg-b", "cfg-a"],
+			configPolicy: "student-choice",
+			allowFullMap: false,
+		});
+	});
+
+	it("turns a pinned single-configuration map with Full into a choice", () => {
+		expect(
+			effectiveSegmentationOffer(
+				{
+					allowedConfigIds: ["cfg-a"],
+					configPolicy: "pinned",
+					allowFullMap: true,
+				},
+				["cfg-a"],
+			),
+		).toEqual({
+			allowedConfigIds: ["cfg-a"],
+			configPolicy: "student-choice",
+			allowFullMap: true,
+		});
+	});
+
+	it("keeps an explicit student-choice subset exactly as picked", () => {
+		const subset: SegmentationOffer = {
+			allowedConfigIds: ["cfg-a"],
+			configPolicy: "student-choice",
+			allowFullMap: false,
+		};
+		expect(effectiveSegmentationOffer(subset, ["cfg-a", "cfg-b"])).toBe(subset);
+	});
+
+	it("leaves a map with fewer than two configurations alone", () => {
+		const offer: SegmentationOffer = {
+			allowedConfigIds: [],
+			configPolicy: "pinned",
+			allowFullMap: true,
+		};
+		expect(effectiveSegmentationOffer(offer, ["cfg-a"])).toBe(offer);
+	});
+});
+
+describe("recordCompletedAttempt", () => {
+	it("counts each submitted configuration and keeps the others", () => {
+		expect(
+			recordCompletedAttempt(
+				{ "cfg-a": 1 },
+				{ segmentConfigId: "cfg-b", configSelection: "chosen" },
+			),
+		).toEqual({ "cfg-a": 1, "cfg-b": 1 });
+		expect(
+			recordCompletedAttempt(
+				{ "cfg-a": 1 },
+				{ segmentConfigId: "cfg-a", configSelection: "pinned" },
+			),
+		).toEqual({ "cfg-a": 2 });
+	});
+
+	it("counts Full under its own key", () => {
+		expect(
+			recordCompletedAttempt(
+				{ "cfg-a": 2 },
+				{ segmentConfigId: null, configSelection: "full" },
+			),
+		).toEqual({ "cfg-a": 2, full: 1 });
+	});
+
+	it("leaves the counts unchanged when the attempt had no treatment", () => {
+		expect(
+			recordCompletedAttempt(
+				{ "cfg-a": 1, full: 1 },
+				{ segmentConfigId: null, configSelection: null },
+			),
+		).toEqual({ "cfg-a": 1, full: 1 });
+	});
+});
+
+describe("readCompletedTreatmentCounts", () => {
+	it("drops malformed entries and non-positive counts", () => {
+		expect(
+			readCompletedTreatmentCounts({
+				"cfg-a": 2,
+				"cfg-b": 0,
+				"cfg-c": "3",
+				full: Number.NaN,
+			}),
+		).toEqual({ "cfg-a": 2 });
+		expect(readCompletedTreatmentCounts(null)).toEqual({});
+		expect(readCompletedTreatmentCounts(["cfg-a"])).toEqual({});
 	});
 });
 

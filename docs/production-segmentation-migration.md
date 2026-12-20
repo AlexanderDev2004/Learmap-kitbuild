@@ -169,3 +169,30 @@ vpx tsx --env-file=.env.prod scripts/prod/segment-rotation-migration.ts verify
 The column is additive and backward compatible. Run it before deploying a
 Worker that reads `rotation`; otherwise saving a segment fails with a server
 error.
+
+## Follow-up 0018: attempt counts per treatment in the chooser
+
+Marking configurations the learner already submitted and showing their attempt
+counts adds `learner_maps.completed_treatment_counts` (migration 0018), a JSON
+object keyed by configuration id or `full`. Production still predates Drizzle's
+migration history, so do NOT run `drizzle-kit migrate` or `drizzle-kit push`
+there. Use the targeted script with `.env.prod`:
+
+```bash
+# 1. Read-only: check the column and current submitted attempts.
+vpx tsx --env-file=.env.prod scripts/prod/learner-treatment-counts-migration.ts audit
+
+# 2. Full logical backup before changing the schema.
+vpx tsx --env-file=.env.prod scripts/prod/segmentation-migration.ts backup
+
+# 3. Add the column and backfill submitted attempts. Dry run without --apply.
+vpx tsx --env-file=.env.prod scripts/prod/learner-treatment-counts-migration.ts expand --apply
+
+# 4. Assert the column exists and the submitted rows are intact.
+vpx tsx --env-file=.env.prod scripts/prod/learner-treatment-counts-migration.ts verify
+```
+
+Then build and deploy the Worker. The column is additive and backward
+compatible; there is no contract phase. Run the migration before deploying the
+Worker that writes `completed_treatment_counts`; otherwise submitting a map
+fails with a server error.

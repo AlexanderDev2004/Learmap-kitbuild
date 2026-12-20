@@ -112,6 +112,36 @@ export type ExperimentCondition = "summarizing" | "concept_map";
 
 export type ConfigSelection = "full" | "pinned" | "chosen";
 
+/** Key for Full Kit-Build in the completed-treatment counts. */
+export const FULL_TREATMENT_KEY = "full";
+
+/**
+ * Count one submitted attempt for its treatment. Configurations are keyed by
+ * configuration id, Full by FULL_TREATMENT_KEY; an attempt without a recorded
+ * treatment leaves the counts unchanged.
+ */
+export function recordCompletedAttempt(
+	counts: Readonly<Record<string, number>>,
+	treatment: { segmentConfigId: string | null; configSelection: ConfigSelection | null },
+): Record<string, number> {
+	const key =
+		treatment.configSelection === "full" ? FULL_TREATMENT_KEY : treatment.segmentConfigId;
+	if (!key) return { ...counts };
+	return { ...counts, [key]: (counts[key] ?? 0) + 1 };
+}
+
+/** Normalize the stored JSON so malformed or legacy values read as empty. */
+export function readCompletedTreatmentCounts(value: unknown): Record<string, number> {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+	const counts: Record<string, number> = {};
+	for (const [key, count] of Object.entries(value)) {
+		if (typeof count === "number" && Number.isFinite(count) && count > 0) {
+			counts[key] = Math.floor(count);
+		}
+	}
+	return counts;
+}
+
 /** What an assignment offers a learner, independent of stored state. */
 export type SegmentationOffer = {
 	allowedConfigIds: readonly string[];
@@ -125,10 +155,45 @@ export type SegmentationResolution =
 	| { status: "ready"; selection: ConfigSelection; configId: string | null };
 
 /**
+ * What the learner may actually choose. A pinned assignment is still a real
+ * choice for the student: the pinned design leads the list and every other
+ * live configuration of the map follows. An assignment that names no
+ * configuration offers the whole map when the map has several. An explicit
+ * student-choice offer keeps exactly the configurations the teacher picked.
+ */
+export function effectiveSegmentationOffer(
+	offer: SegmentationOffer,
+	mapConfigIds: readonly string[],
+): SegmentationOffer {
+	const pinned = offer.configPolicy === "pinned";
+	const offerWholeMap =
+		mapConfigIds.length >= 2 && (pinned || offer.allowedConfigIds.length === 0);
+
+	let configIds = offer.allowedConfigIds;
+	if (offerWholeMap) {
+		const preferred = offer.allowedConfigIds.filter((id) => mapConfigIds.includes(id));
+		configIds = [...preferred, ...mapConfigIds.filter((id) => !preferred.includes(id))];
+	}
+
+	const changed =
+		configIds.length !== offer.allowedConfigIds.length ||
+		configIds.some((id, index) => id !== offer.allowedConfigIds[index]);
+	const optionCount = configIds.length + (offer.allowFullMap ? 1 : 0);
+
+	if (!changed && (!pinned || optionCount < 2)) return offer;
+
+	return {
+		allowedConfigIds: configIds,
+		configPolicy: pinned && optionCount >= 2 ? "student-choice" : offer.configPolicy,
+		allowFullMap: offer.allowFullMap,
+	};
+}
+
+/**
  * Decide what a learner's attempt works through. The stored choice wins while
- * its configuration still exists, so a reload cannot drift. A pinned
- * assignment resolves without asking; a single-option assignment is the same
- * (there is nothing to choose); a real choice is asked once.
+ * its configuration still exists, so a reload cannot drift. A single option
+ * resolves without asking (there is nothing to choose); any real choice is
+ * asked once after the pre-test.
  */
 export function resolveLearnerSegmentation(input: {
 	offer: SegmentationOffer;
@@ -144,25 +209,16 @@ export function resolveLearnerSegmentation(input: {
 	const allowed = input.offer.allowedConfigIds.filter((id) =>
 		input.offeredConfigIds.includes(id),
 	);
-
-	// A pinned assignment is fixed by the teacher: whatever an attempt stored
-	// earlier, it works through the pinned design (or Full when none is offered).
-	if (input.offer.configPolicy === "pinned") {
-		return allowed.length > 0
-			? { status: "ready", selection: "pinned", configId: allowed[0] ?? null }
-			: { status: "ready", selection: "full", configId: null };
-	}
-
 	const storedConfigValid =
 		input.stored.configId !== null && allowed.includes(input.stored.configId);
 
-	if (input.stored.selection === "full") {
+	if (input.stored.selection === "full" && input.offer.allowFullMap) {
 		return { status: "ready", selection: "full", configId: null };
 	}
-	if (input.stored.selection === "chosen" && storedConfigValid) {
+	if (input.stored.selection && storedConfigValid) {
 		return {
 			status: "ready",
-			selection: "chosen",
+			selection: input.stored.selection,
 			configId: input.stored.configId,
 		};
 	}
@@ -176,7 +232,11 @@ export function resolveLearnerSegmentation(input: {
 	}
 	if (optionCount === 1) {
 		if (allowed.length === 1) {
-			return { status: "ready", selection: "chosen", configId: allowed[0] ?? null };
+			return {
+				status: "ready",
+				selection: input.offer.configPolicy === "pinned" ? "pinned" : "chosen",
+				configId: allowed[0] ?? null,
+			};
 		}
 		return { status: "ready", selection: "full", configId: null };
 	}
