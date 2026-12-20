@@ -59,9 +59,11 @@ export function LearnerMapEditor() {
 		snapshot.matches({ conceptMap: "submitted" }) ||
 		snapshot.matches({ summarizing: "submitted" });
 
-	const { data: assignmentData, isLoading } = useRpcQuery(
-		LearnerMapRpc.getAssignmentForStudent({ assignmentId }),
-	);
+	const {
+		data: assignmentData,
+		isLoading,
+		rpcError,
+	} = useRpcQuery(LearnerMapRpc.getAssignmentForStudent({ assignmentId }));
 	const { data: currentUser } = useRpcQuery(ProfileRpc.getMe());
 	const studentId = currentUser?.id ?? null;
 
@@ -447,6 +449,14 @@ export function LearnerMapEditor() {
 	}, [send, queryClient]);
 
 	const handleToggleInfo = useCallback(() => setInfoOpen((v) => !v), []);
+
+	if (rpcError) {
+		return (
+			<div className="h-full flex items-center justify-center">
+				<div className="text-sm text-muted-foreground">Failed to load assignment</div>
+			</div>
+		);
+	}
 
 	if (isLoading || snapshot.matches("loading")) {
 		return (

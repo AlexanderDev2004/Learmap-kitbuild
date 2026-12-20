@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Guard } from "@/features/auth/components/Guard";
 import {
@@ -37,12 +38,25 @@ function LearnerMapSkeleton() {
 function LearnerMapPage() {
 	const { assignmentId } = Route.useParams();
 
-	const { data, isLoading } = useRpcQuery(
+	const { data, isLoading, rpcError, refetch } = useRpcQuery(
 		LearnerMapRpc.getAssignmentForStudent({ assignmentId }),
 	);
 
 	if (isLoading) {
 		return <LearnerMapSkeleton />;
+	}
+
+	if (rpcError) {
+		return (
+			<div className="h-full flex items-center justify-center">
+				<div className="text-center space-y-3">
+					<p className="text-sm text-muted-foreground">Failed to load assignment</p>
+					<Button variant="outline" size="sm" onClick={() => void refetch()}>
+						Try again
+					</Button>
+				</div>
+			</div>
+		);
 	}
 
 	// The chooser sits between the pre-test and the canvas: a real choice is
