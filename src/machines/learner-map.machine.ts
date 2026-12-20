@@ -205,6 +205,20 @@ export const learnerMapMachine = setup({
 			on: {
 				LOADED: [
 					{
+						guard: ({ event }) =>
+							event.condition === "concept_map" &&
+							event.data.learnerMap?.status === "submitted",
+						target: "conceptMap.submitted",
+						actions: "assignLoadData",
+					},
+					{
+						guard: ({ event }) =>
+							event.condition === "summarizing" &&
+							event.data.learnerMap?.status === "submitted",
+						target: "summarizing.submitted",
+						actions: "assignLoadData",
+					},
+					{
 						guard: ({ event }) => event.condition === "concept_map",
 						target: "conceptMap",
 						actions: "assignLoadData",

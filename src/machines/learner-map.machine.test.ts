@@ -60,6 +60,41 @@ describe("learnerMapMachine", () => {
 		expect(actor.getSnapshot().value).toBe("error");
 	});
 
+	it("should restore the submitted state of a submitted concept map on LOADED", () => {
+		const actor = startMachine(
+			"concept_map",
+			mockAssignment({
+				learnerMap: {
+					id: "lm-1",
+					nodes: [],
+					edges: [],
+					status: "submitted",
+					attempt: 1,
+					controlText: null,
+				},
+			}),
+		);
+		expect(actor.getSnapshot().value).toEqual({ conceptMap: "submitted" });
+	});
+
+	it("should restore the submitted state of a submitted summary on LOADED", () => {
+		const actor = startMachine(
+			"summarizing",
+			mockAssignment({
+				learnerMap: {
+					id: "lm-1",
+					nodes: [],
+					edges: [],
+					status: "submitted",
+					attempt: 1,
+					controlText: "Sudah dikumpulkan",
+				},
+			}),
+		);
+		expect(actor.getSnapshot().value).toEqual({ summarizing: "submitted" });
+		expect(actor.getSnapshot().context.controlText).toBe("Sudah dikumpulkan");
+	});
+
 	it("should go to error on LOAD_ERROR", () => {
 		const actor = createActor(learnerMapMachine).start();
 		actor.send({ type: "LOAD_ERROR" });

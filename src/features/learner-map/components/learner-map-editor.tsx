@@ -252,15 +252,20 @@ export function LearnerMapEditor() {
 
 		if (!saveResult.success) return;
 		send({ type: "SAVE" });
+		send({ type: "SUBMIT" });
 
-		const submitResult = await submitMutation.mutateAsync({ assignmentId });
+		try {
+			const submitResult = await submitMutation.mutateAsync({ assignmentId });
 
-		if (submitResult.success) {
-			send({ type: "SUBMIT_DONE" });
-			void queryClient.invalidateQueries({ queryKey: LearnerMapRpc.learnerMaps() });
-			void navigate({ to: `/dashboard/learner-map/${assignmentId}/result` });
-			toast.success("Map submitted successfully");
-		} else {
+			if (submitResult.success) {
+				send({ type: "SUBMIT_DONE" });
+				void queryClient.invalidateQueries({ queryKey: LearnerMapRpc.learnerMaps() });
+				void navigate({ to: `/dashboard/learner-map/${assignmentId}/result` });
+				toast.success("Map submitted successfully");
+			} else {
+				send({ type: "SUBMIT_ERROR" });
+			}
+		} catch {
 			send({ type: "SUBMIT_ERROR" });
 		}
 	}, [
@@ -430,6 +435,12 @@ export function LearnerMapEditor() {
 		(text: string) => send({ type: "SET_CONTROL_TEXT", text }),
 		[send],
 	);
+	const handleSummarizingSubmitStart = useCallback(() => {
+		send({ type: "CONTROL_SUBMIT" });
+	}, [send]);
+	const handleSummarizingSubmitError = useCallback(() => {
+		send({ type: "CONTROL_SUBMIT_ERROR" });
+	}, [send]);
 	const handleSummarizingSubmitDone = useCallback(() => {
 		send({ type: "CONTROL_SUBMIT_DONE" });
 		void queryClient.invalidateQueries({ queryKey: LearnerMapRpc.learnerMaps() });
@@ -467,7 +478,9 @@ export function LearnerMapEditor() {
 				assignmentDescription={assignmentData.assignment.description}
 				materialText={assignmentData.materialText || ""}
 				onControlTextChange={handleControlTextChange}
+				onSubmitStart={handleSummarizingSubmitStart}
 				onSubmitDone={handleSummarizingSubmitDone}
+				onSubmitError={handleSummarizingSubmitError}
 			/>
 		);
 	}
@@ -628,7 +641,9 @@ interface SummarizingEditorProps {
 	assignmentDescription: string | null;
 	materialText: string;
 	onControlTextChange: (text: string) => void;
+	onSubmitStart: () => void;
 	onSubmitDone: () => void;
+	onSubmitError: () => void;
 }
 
 function SummarizingEditor({
@@ -641,10 +656,10 @@ function SummarizingEditor({
 	assignmentDescription,
 	materialText,
 	onControlTextChange,
+	onSubmitStart,
 	onSubmitDone,
+	onSubmitError,
 }: SummarizingEditorProps) {
-	const queryClient = useQueryClient();
-
 	const saveMutation = useRpcMutation(LearnerMapRpc.saveLearnerMap(), {
 		operation: "save summary draft",
 	});
@@ -654,27 +669,33 @@ function SummarizingEditor({
 	});
 
 	useEffect(() => {
-		if (isSubmitted) return;
+		if (isSubmitted || isSubmitting) return;
 		if (controlText !== lastSavedSnapshot) {
 			const timer = setTimeout(() => {
 				saveMutation.mutate({ assignmentId, controlText });
 			}, 3000);
 			return () => clearTimeout(timer);
 		}
-	}, [controlText, isSubmitted, lastSavedSnapshot, saveMutation, assignmentId]);
+	}, [controlText, isSubmitted, isSubmitting, lastSavedSnapshot, saveMutation, assignmentId]);
 
 	const handleSummarySubmit = async () => {
 		if (!controlText.trim()) {
 			toast.error("Please enter a summary");
 			return;
 		}
-		const result = await submitControlTextMutation.mutateAsync({
-			assignmentId,
-			text: controlText,
-		});
-		if (result.success) {
-			onSubmitDone();
-			void queryClient.invalidateQueries({ queryKey: LearnerMapRpc.learnerMaps() });
+		onSubmitStart();
+		try {
+			const result = await submitControlTextMutation.mutateAsync({
+				assignmentId,
+				text: controlText,
+			});
+			if (result.success) {
+				onSubmitDone();
+			} else {
+				onSubmitError();
+			}
+		} catch {
+			onSubmitError();
 		}
 	};
 
