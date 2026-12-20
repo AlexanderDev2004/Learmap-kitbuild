@@ -77,6 +77,9 @@ export type GetDiagnosisInput = typeof GetDiagnosisInput.Type;
 
 export const StartNewAttemptInput = Schema.Struct({
 	assignmentId: NonEmpty("Assignment ID"),
+	// Omitted = the next attempt starts at the chooser. null = start on Full
+	// Kit-Build; a configuration id = start on that design.
+	configId: Schema.optional(Schema.Union(Schema.Null, NonEmpty("Configuration ID"))),
 });
 
 export type StartNewAttemptInput = typeof StartNewAttemptInput.Type;
@@ -115,6 +118,15 @@ export type ConfigSelection = "full" | "pinned" | "chosen";
 /** Key for Full Kit-Build in the completed-treatment counts. */
 export const FULL_TREATMENT_KEY = "full";
 
+export type TreatmentChoice = {
+	segmentConfigId: string | null;
+	configSelection: ConfigSelection | null;
+};
+
+function treatmentKey(treatment: TreatmentChoice): string | null {
+	return treatment.configSelection === "full" ? FULL_TREATMENT_KEY : treatment.segmentConfigId;
+}
+
 /**
  * Count one submitted attempt for its treatment. Configurations are keyed by
  * configuration id, Full by FULL_TREATMENT_KEY; an attempt without a recorded
@@ -122,12 +134,22 @@ export const FULL_TREATMENT_KEY = "full";
  */
 export function recordCompletedAttempt(
 	counts: Readonly<Record<string, number>>,
-	treatment: { segmentConfigId: string | null; configSelection: ConfigSelection | null },
+	treatment: TreatmentChoice,
 ): Record<string, number> {
-	const key =
-		treatment.configSelection === "full" ? FULL_TREATMENT_KEY : treatment.segmentConfigId;
+	const key = treatmentKey(treatment);
 	if (!key) return { ...counts };
 	return { ...counts, [key]: (counts[key] ?? 0) + 1 };
+}
+
+/** Record the diagnosis score of the submitted treatment (latest wins). */
+export function recordCompletedScore(
+	scores: Readonly<Record<string, number>>,
+	treatment: TreatmentChoice,
+	score: number | null,
+): Record<string, number> {
+	const key = treatmentKey(treatment);
+	if (!key || score === null || !Number.isFinite(score)) return { ...scores };
+	return { ...scores, [key]: score };
 }
 
 /** Normalize the stored JSON so malformed or legacy values read as empty. */
@@ -140,6 +162,18 @@ export function readCompletedTreatmentCounts(value: unknown): Record<string, num
 		}
 	}
 	return counts;
+}
+
+/** Normalize stored scores to finite non-negative ratios (0-1). */
+export function readCompletedTreatmentScores(value: unknown): Record<string, number> {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+	const scores: Record<string, number> = {};
+	for (const [key, score] of Object.entries(value)) {
+		if (typeof score === "number" && Number.isFinite(score) && score >= 0) {
+			scores[key] = score;
+		}
+	}
+	return scores;
 }
 
 /** What an assignment offers a learner, independent of stored state. */

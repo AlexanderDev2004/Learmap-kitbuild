@@ -170,9 +170,13 @@ export const startNewAttemptRpc = createServerFn({ method: "POST" })
 				Effect.withSpan("startNewAttempt"),
 				Effect.tapError(logRpcError("startNewAttempt")),
 				Effect.catchTags({
+					AssignmentNotFoundError: () => Rpc.notFound("Assignment"),
 					NoPreviousAttemptError: () => Rpc.err("No previous attempt found"),
 					PreviousAttemptNotSubmittedError: () =>
 						Rpc.err("Previous attempt not submitted"),
+					AccessDeniedError: () => Rpc.forbidden("Access denied"),
+					SegmentChoiceError: (e: { message: string; code: string }) =>
+						Rpc.err(e.message, e.code),
 				}),
 				Effect.catchAll(logAndReturnError("startNewAttempt")),
 				Effect.catchAllDefect(logAndReturnDefect("startNewAttempt")),

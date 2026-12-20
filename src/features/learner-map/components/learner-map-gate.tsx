@@ -31,12 +31,15 @@ export function SegmentConfigChooser({
 	options,
 	allowFullMap,
 	attemptCounts = {},
+	attemptScores = {},
 }: {
 	assignmentId: string;
 	options: readonly ChooserOption[];
 	allowFullMap: boolean;
 	/** Submitted attempts per treatment: configuration id or "full" → count. */
 	attemptCounts?: Readonly<Record<string, number>>;
+	/** Latest diagnosis score (0-1 ratio) per treatment. */
+	attemptScores?: Readonly<Record<string, number>>;
 }) {
 	const queryClient = useQueryClient();
 	const [selected, setSelected] = useState<string | null>(null);
@@ -69,6 +72,21 @@ export function SegmentConfigChooser({
 				Sudah dikerjakan · {count}×
 			</Badge>
 		) : null;
+
+	const scoreBadge = (key: string, count: number) => {
+		const score = attemptScores[key];
+		if (count <= 0 || typeof score !== "number" || !Number.isFinite(score)) return null;
+		const percent = Math.round(score * 100);
+		return (
+			<Badge
+				variant="outline"
+				className="border-primary/30 bg-primary/5 text-xs text-primary"
+				title={`Nilai attempt terakhir: ${percent}%`}
+			>
+				Nilai {percent}%
+			</Badge>
+		);
+	};
 
 	const optionClass = (value: string) =>
 		cn(
@@ -109,6 +127,7 @@ export function SegmentConfigChooser({
 											Tanpa segmentasi
 										</Badge>
 										{completedBadge(attemptCounts.full ?? 0)}
+										{scoreBadge("full", attemptCounts.full ?? 0)}
 									</span>
 									<span className="mt-1 block text-sm text-muted-foreground">
 										Seluruh peta konsep sekaligus, tanpa bar segmen.
@@ -133,6 +152,7 @@ export function SegmentConfigChooser({
 											{option.segmentCount} segmen
 										</Badge>
 										{completedBadge(attemptCounts[option.id] ?? 0)}
+										{scoreBadge(option.id, attemptCounts[option.id] ?? 0)}
 									</span>
 									<span className="mt-1 block text-sm text-muted-foreground">
 										Mengerjakan peta selangkah demi selangkah mengikuti segmen

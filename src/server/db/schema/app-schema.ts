@@ -297,6 +297,12 @@ export const learnerMaps = sqliteTable(
 			.$type<Record<string, number>>()
 			.notNull()
 			.default(sql`'{}'`),
+		// Latest diagnosis score (0-1 ratio) per treatment, keyed like the
+		// counts, so the chooser can show the score of designs already done.
+		completedTreatmentScores: text("completed_treatment_scores", { mode: "json" })
+			.$type<Record<string, number>>()
+			.notNull()
+			.default(sql`'{}'`),
 		submittedAt: integer("submitted_at", { mode: "timestamp_ms" }),
 		...timestamps,
 	},

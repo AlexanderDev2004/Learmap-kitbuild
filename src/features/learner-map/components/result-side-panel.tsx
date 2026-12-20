@@ -1,5 +1,6 @@
 import { type LinkProps, Link } from "@tanstack/react-router";
 import { FileTextIcon } from "lucide-react";
+import type * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,8 @@ interface ResultSidePanelProps {
 	totalGoalEdges: number;
 	score: number;
 	hasEdgeDetails: boolean;
+	/** Extra card shown under the score, such as the next unfinished treatment. */
+	nextTreatment?: React.ReactNode;
 	postTestFormId: string | null;
 	postTestCompleted: boolean;
 	postTestButtonLabel: string;
@@ -27,6 +30,7 @@ export function ResultSidePanel({
 	totalGoalEdges,
 	score,
 	hasEdgeDetails,
+	nextTreatment,
 	postTestFormId,
 	postTestCompleted,
 	postTestButtonLabel,
@@ -44,6 +48,12 @@ export function ResultSidePanel({
 					score={score}
 				/>
 			</div>
+			{nextTreatment && (
+				<>
+					<Separator />
+					<div className="p-3">{nextTreatment}</div>
+				</>
+			)}
 			{!hasEdgeDetails && (
 				<>
 					<Separator />

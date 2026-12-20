@@ -29,6 +29,7 @@ import {
 	GetPeerStatsInput,
 	GoalMapNotFoundError,
 	readCompletedTreatmentCounts,
+	readCompletedTreatmentScores,
 	requireAssignmentMembership,
 	resolveLearnerSegmentation,
 } from "./learner-map-service.shared";
@@ -240,6 +241,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 					"learner_map_config_selection",
 				),
 				completedTreatmentCounts: learnerMaps.completedTreatmentCounts,
+				completedTreatmentScores: learnerMaps.completedTreatmentScores,
 			},
 		})
 		.from(assignments)
@@ -417,6 +419,9 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			options: offeredConfigs,
 			attemptCounts: readCompletedTreatmentCounts(
 				result.learnerMap?.completedTreatmentCounts,
+			),
+			attemptScores: readCompletedTreatmentScores(
+				result.learnerMap?.completedTreatmentScores,
 			),
 		},
 		learnerMap: result.learnerMap

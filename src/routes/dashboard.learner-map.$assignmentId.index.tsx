@@ -63,6 +63,7 @@ function LearnerMapPage() {
 				options={data.segmentation.options}
 				allowFullMap={data.segmentation.allowFullMap}
 				attemptCounts={data.segmentation.attemptCounts}
+				attemptScores={data.segmentation.attemptScores}
 			/>
 		);
 	}

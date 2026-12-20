@@ -26,7 +26,9 @@ import {
 	PreviousAttemptNotSubmittedError,
 	RecordSegmentActivityInput,
 	readCompletedTreatmentCounts,
+	readCompletedTreatmentScores,
 	recordCompletedAttempt,
+	recordCompletedScore,
 	requireAssignmentCondition,
 	requireAssignmentMembership,
 	resolveLearnerSegmentation,
@@ -437,12 +439,18 @@ export const submitLearnerMap = Effect.fn("submitLearnerMap")(function* (
 
 	const diagnosis = compareMaps(goalMapNodes, goalMapEdges, learnerNodes, learnerEdges);
 
+	const treatment = {
+		segmentConfigId: learnerMap.segmentConfigId,
+		configSelection: learnerMap.configSelection,
+	};
 	const completedTreatmentCounts = recordCompletedAttempt(
 		readCompletedTreatmentCounts(learnerMap.completedTreatmentCounts),
-		{
-			segmentConfigId: learnerMap.segmentConfigId,
-			configSelection: learnerMap.configSelection,
-		},
+		treatment,
+	);
+	const completedTreatmentScores = recordCompletedScore(
+		readCompletedTreatmentScores(learnerMap.completedTreatmentScores),
+		treatment,
+		diagnosis.score,
 	);
 
 	yield* db
@@ -451,6 +459,7 @@ export const submitLearnerMap = Effect.fn("submitLearnerMap")(function* (
 			status: "submitted",
 			submittedAt: new Date(),
 			completedTreatmentCounts,
+			completedTreatmentScores,
 		})
 		.where(and(eq(learnerMaps.id, learnerMap.id), eq(learnerMaps.status, "draft")));
 
@@ -508,6 +517,70 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 		return yield* new PreviousAttemptNotSubmittedError({ learnerMapId: existing.id });
 	}
 
+	yield* requireAssignmentMembership(userId, input.assignmentId);
+	const assignmentRows = yield* db
+		.select({
+			goalMapId: assignments.goalMapId,
+			allowedConfigIds: assignments.allowedConfigIds,
+			configPolicy: assignments.configPolicy,
+			allowFullMap: assignments.allowFullMap,
+		})
+		.from(assignments)
+		.where(and(eq(assignments.id, input.assignmentId), isNull(assignments.deletedAt)))
+		.limit(1);
+	const assignment = assignmentRows[0];
+	if (!assignment) {
+		return yield* new AssignmentNotFoundError({ assignmentId: input.assignmentId });
+	}
+
+	let selectionValues: {
+		segmentConfigId: string | null;
+		configSelection: "full" | "chosen" | null;
+		configChosenAt: Date | null;
+	} = { segmentConfigId: null, configSelection: null, configChosenAt: null };
+
+	if (input.configId !== undefined) {
+		const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
+			? assignment.allowedConfigIds
+			: [];
+		const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
+		const offer = effectiveSegmentationOffer(
+			{
+				allowedConfigIds: storedAllowedConfigIds,
+				configPolicy: assignment.configPolicy,
+				allowFullMap: assignment.allowFullMap,
+			},
+			mapConfigIds,
+		);
+		const offeredConfigIds = offer.allowedConfigIds.filter((id) => mapConfigIds.includes(id));
+
+		if (input.configId === null) {
+			if (!offer.allowFullMap) {
+				return yield* new SegmentChoiceError({
+					message: "Full Kit-Build tidak ditawarkan untuk tugas ini.",
+					code: "NOT_OFFERED",
+				});
+			}
+			selectionValues = {
+				segmentConfigId: null,
+				configSelection: "full",
+				configChosenAt: new Date(),
+			};
+		} else {
+			if (!offeredConfigIds.includes(input.configId)) {
+				return yield* new SegmentChoiceError({
+					message: "Konfigurasi itu tidak ditawarkan untuk tugas ini.",
+					code: "NOT_OFFERED",
+				});
+			}
+			selectionValues = {
+				segmentConfigId: input.configId,
+				configSelection: "chosen",
+				configChosenAt: new Date(),
+			};
+		}
+	}
+
 	yield* db
 		.update(learnerMaps)
 		.set({
@@ -516,14 +589,12 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 			submittedAt: null,
 			// A new attempt starts from the bare kit and picks its own treatment;
 			// the previous map, choice, and diagnosis must not carry over, while
-			// completedTreatmentCounts remembers what the learner already did.
+			// completedTreatmentCounts/Scores remember what the learner did.
 			nodes: null,
 			edges: null,
 			controlText: null,
 			firstInteractionAt: null,
-			segmentConfigId: null,
-			configSelection: null,
-			configChosenAt: null,
+			...selectionValues,
 		})
 		.where(and(eq(learnerMaps.id, existing.id), eq(learnerMaps.status, "submitted")));
 

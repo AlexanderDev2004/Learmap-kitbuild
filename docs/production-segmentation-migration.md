@@ -196,3 +196,30 @@ Then build and deploy the Worker. The column is additive and backward
 compatible; there is no contract phase. Run the migration before deploying the
 Worker that writes `completed_treatment_counts`; otherwise submitting a map
 fails with a server error.
+
+## Follow-up 0019: latest score per treatment in the chooser
+
+Showing the score of each treatment already submitted in the chooser adds
+`learner_maps.completed_treatment_scores` (migration 0019), a JSON object
+keyed like the counts whose values are diagnosis ratios (0-1). Production still
+predates Drizzle's migration history, so do NOT run `drizzle-kit migrate` or
+`drizzle-kit push` there. Use the targeted script with `.env.prod`:
+
+```bash
+# 1. Read-only: check the column and scored submitted attempts.
+vpx tsx --env-file=.env.prod scripts/prod/learner-treatment-scores-migration.ts audit
+
+# 2. Full logical backup before changing the schema.
+vpx tsx --env-file=.env.prod scripts/prod/segmentation-migration.ts backup
+
+# 3. Add the column and backfill scores. Dry run without --apply.
+vpx tsx --env-file=.env.prod scripts/prod/learner-treatment-scores-migration.ts expand --apply
+
+# 4. Assert the column exists and the submitted rows are intact.
+vpx tsx --env-file=.env.prod scripts/prod/learner-treatment-scores-migration.ts verify
+```
+
+Then build and deploy the Worker. The column is additive and backward
+compatible; there is no contract phase. Run the migration before deploying the
+Worker that writes `completed_treatment_scores`; otherwise submitting a map
+fails with a server error.

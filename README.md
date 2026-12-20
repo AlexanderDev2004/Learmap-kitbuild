@@ -249,8 +249,10 @@ If the assignment offers choices, a configuration chooser appears after the
 Pre-Test. Pick **Full Kit-Build** to work on the whole map, or one of the
 offered configurations to work through its segments. A configuration the
 student already submitted in an earlier attempt is marked **Sudah dikerjakan**
-with its attempt count so the remaining designs are easy to spot; it can still
-be chosen again.
+with its attempt count and latest score so the remaining designs are easy to
+spot; it can still be chosen again. After submitting, the result page offers a
+dropdown of configurations that are not finished yet, so the next attempt can
+start on one of them directly.
 
 1. **My Assignments** lists the targeted assignments with the current phase
    badge. Open one to see the four-phase flow:

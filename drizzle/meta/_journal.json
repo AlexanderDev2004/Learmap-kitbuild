@@ -134,6 +134,13 @@
 			"when": 1797776632687,
 			"tag": "0018_flaky_madame_masque",
 			"breakpoints": true
+		},
+		{
+			"idx": 19,
+			"version": "6",
+			"when": 1797784013608,
+			"tag": "0019_smart_doctor_spectrum",
+			"breakpoints": true
 		}
 	]
 }

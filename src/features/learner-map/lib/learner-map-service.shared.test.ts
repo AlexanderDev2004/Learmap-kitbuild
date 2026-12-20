@@ -4,7 +4,9 @@ import {
 	effectiveSegmentationOffer,
 	mapStudyGroupToCondition,
 	readCompletedTreatmentCounts,
+	readCompletedTreatmentScores,
 	recordCompletedAttempt,
+	recordCompletedScore,
 	type SegmentationOffer,
 	resolveLearnerSegmentation,
 } from "./learner-map-service.shared";
@@ -271,6 +273,56 @@ describe("recordCompletedAttempt", () => {
 				{ segmentConfigId: null, configSelection: null },
 			),
 		).toEqual({ "cfg-a": 1, full: 1 });
+	});
+});
+
+describe("recordCompletedScore", () => {
+	it("stores the latest score per treatment, including Full", () => {
+		expect(
+			recordCompletedScore(
+				{ "cfg-a": 0.2 },
+				{ segmentConfigId: "cfg-a", configSelection: "chosen" },
+				0.75,
+			),
+		).toEqual({ "cfg-a": 0.75 });
+		expect(
+			recordCompletedScore(
+				{ "cfg-a": 0.75 },
+				{ segmentConfigId: null, configSelection: "full" },
+				0.4,
+			),
+		).toEqual({ "cfg-a": 0.75, full: 0.4 });
+	});
+
+	it("ignores a missing treatment or score", () => {
+		expect(
+			recordCompletedScore(
+				{ "cfg-a": 0.5 },
+				{ segmentConfigId: null, configSelection: null },
+				0.9,
+			),
+		).toEqual({ "cfg-a": 0.5 });
+		expect(
+			recordCompletedScore(
+				{ "cfg-a": 0.5 },
+				{ segmentConfigId: "cfg-a", configSelection: "chosen" },
+				null,
+			),
+		).toEqual({ "cfg-a": 0.5 });
+	});
+});
+
+describe("readCompletedTreatmentScores", () => {
+	it("keeps finite non-negative scores and drops malformed entries", () => {
+		expect(
+			readCompletedTreatmentScores({
+				"cfg-a": 0.31,
+				"cfg-b": -0.2,
+				"cfg-c": "0.5",
+				full: Number.NaN,
+			}),
+		).toEqual({ "cfg-a": 0.31 });
+		expect(readCompletedTreatmentScores(null)).toEqual({});
 	});
 });
 

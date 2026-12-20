@@ -1,12 +1,26 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, getRouteApi, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, BarChart3Icon, RefreshCwIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+	ArrowLeftIcon,
+	BarChart3Icon,
+	LayersIcon,
+	PlayIcon,
+	RefreshCwIcon,
+	SlidersHorizontalIcon,
+} from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { ToolbarButton } from "@/components/toolbar/toolbar-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
 import { createTooltipHandle, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { AnalyticsControls } from "@/features/analyzer/components/analytics-controls";
 import { AnalyticsCanvas } from "@/features/analyzer/components/canvas";
@@ -44,12 +58,16 @@ export function LearnerMapResult() {
 
 	const [mobileSidePanelOpen, setMobileSidePanelOpen] = useState(false);
 	const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
+	const [nextConfigId, setNextConfigId] = useState("");
 
 	const handleVisibilityChange = useCallback((updates: Partial<VisibilityState>) => {
 		setVisibility((prev) => ({ ...prev, ...updates }));
 	}, []);
 
 	const { data, isLoading, rpcError } = useRpcQuery(LearnerMapRpc.getDiagnosis({ assignmentId }));
+	const { data: assignmentData } = useRpcQuery(
+		LearnerMapRpc.getAssignmentForStudent({ assignmentId }),
+	);
 	const { data: studentForms } = useRpcQuery(FormRpc.getStudentForms());
 	const learnerMapId = data?.learnerMap.id ?? null;
 	const { data: analyticsData } = useRpcQuery({
@@ -69,6 +87,39 @@ export function LearnerMapResult() {
 		return classifyEdges(data.goalMap.edges, data.learnerMap.edges);
 	}, [analyticsData, data]);
 
+	const offeredTreatments = useMemo(() => {
+		const segmentation = assignmentData?.segmentation;
+		if (!segmentation) return [];
+		const treatments: Array<{
+			key: string;
+			name: string;
+			segmentCount: number;
+			attempts: number;
+		}> = [];
+		if (segmentation.allowFullMap) {
+			treatments.push({
+				key: "full",
+				name: "Full Kit-Build",
+				segmentCount: 0,
+				attempts: segmentation.attemptCounts.full ?? 0,
+			});
+		}
+		for (const option of segmentation.options) {
+			treatments.push({
+				key: option.id,
+				name: option.name,
+				segmentCount: option.segmentCount,
+				attempts: segmentation.attemptCounts[option.id] ?? 0,
+			});
+		}
+		return treatments;
+	}, [assignmentData]);
+
+	const remainingTreatments = useMemo(
+		() => offeredTreatments.filter((treatment) => treatment.attempts === 0),
+		[offeredTreatments],
+	);
+
 	const postTestForm = studentForms?.find((form) => form.id === data?.assignment.postTestFormId);
 	const postTestCompleted = postTestForm?.unlockStatus === "completed";
 	const postTestButtonLabel = postTestCompleted ? "View post-test result" : "Take Post-Test";
@@ -81,12 +132,87 @@ export function LearnerMapResult() {
 
 		if (!result.success) return;
 
-		void queryClient.invalidateQueries({
+		await queryClient.invalidateQueries({
 			queryKey: LearnerMapRpc.learnerMaps(),
 		});
 		void navigate({
 			to: `/dashboard/learner-map/${assignmentId}`,
 		});
+	};
+
+	const handleStartNextTreatment = async () => {
+		if (!nextConfigId) return;
+
+		const result = await newAttemptMutation.mutateAsync({
+			assignmentId,
+			configId: nextConfigId === "full" ? null : nextConfigId,
+		});
+
+		if (!result.success) return;
+
+		await queryClient.invalidateQueries({
+			queryKey: LearnerMapRpc.learnerMaps(),
+		});
+		void navigate({
+			to: `/dashboard/learner-map/${assignmentId}`,
+		});
+	};
+
+	const nextTreatmentPanel = () => {
+		if (offeredTreatments.length <= 1) return null;
+
+		return (
+			<div className="space-y-2.5">
+				<div className="flex items-center gap-2">
+					<div className="rounded-md bg-primary p-1.5">
+						<LayersIcon className="size-4 text-primary-foreground" />
+					</div>
+					<div>
+						<p className="text-sm font-medium text-foreground">
+							Konfigurasi segmentasi
+						</p>
+						<p className="text-xs text-muted-foreground">
+							Kerjakan konfigurasi lain yang belum selesai.
+						</p>
+					</div>
+				</div>
+				{remainingTreatments.length === 0 ? (
+					<p className="text-sm text-muted-foreground">
+						Semua konfigurasi sudah dikerjakan.
+					</p>
+				) : (
+					<>
+						<Select value={nextConfigId} onValueChange={setNextConfigId}>
+							<SelectTrigger
+								className="w-full"
+								aria-label="Pilih konfigurasi yang belum dikerjakan"
+							>
+								<SelectValue placeholder="Pilih konfigurasi..." />
+							</SelectTrigger>
+							<SelectContent>
+								{remainingTreatments.map((treatment) => (
+									<SelectItem key={treatment.key} value={treatment.key}>
+										{treatment.key === "full"
+											? `${treatment.name} (Tanpa segmentasi)`
+											: `${treatment.name} · ${treatment.segmentCount} segmen`}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							className="w-full gap-2"
+							onClick={handleStartNextTreatment}
+							disabled={!nextConfigId || newAttemptMutation.isPending}
+						>
+							<PlayIcon className="size-4" />
+							{newAttemptMutation.isPending
+								? "Memulai..."
+								: "Kerjakan Konfigurasi Ini"}
+						</Button>
+					</>
+				)}
+			</div>
+		);
 	};
 
 	if (isLoading) {
@@ -236,6 +362,7 @@ export function LearnerMapResult() {
 								totalGoalEdges={totalGoalEdges}
 								score={diagnosis.score ?? 0}
 								hasEdgeDetails={hasEdgeDetails}
+								nextTreatment={nextTreatmentPanel()}
 								postTestFormId={assignment.postTestFormId}
 								postTestCompleted={postTestCompleted}
 								postTestButtonLabel={postTestButtonLabel}
@@ -287,6 +414,7 @@ export function LearnerMapResult() {
 					totalGoalEdges={totalGoalEdges}
 					score={diagnosis.score ?? 0}
 					hasEdgeDetails={hasEdgeDetails}
+					nextTreatment={nextTreatmentPanel()}
 					postTestFormId={assignment.postTestFormId}
 					postTestCompleted={postTestCompleted}
 					postTestButtonLabel={postTestButtonLabel}
