@@ -20,6 +20,7 @@ export type SegmentRestorePlan = {
 		frameBounds: MapSegmentOutput["frameBounds"];
 		framePolygon: MapSegmentOutput["framePolygon"];
 		locked: boolean;
+		rotation: number;
 	}>;
 };
 
@@ -85,6 +86,7 @@ export function planSegmentRestore(
 			now.orderIndex !== wanted.orderIndex ||
 			(now.parentId ?? null) !== (wanted.parentId ?? null) ||
 			now.locked !== wanted.locked ||
+			!sameNumber(now.rotation, wanted.rotation) ||
 			!sameBounds(now.frameBounds, wanted.frameBounds) ||
 			!samePolygon(now.framePolygon, wanted.framePolygon) ||
 			!sameIds(currentNodeIds, wantedNodeIds);
@@ -100,6 +102,7 @@ export function planSegmentRestore(
 			frameBounds: wanted.frameBounds,
 			framePolygon: wanted.framePolygon,
 			locked: wanted.locked,
+			rotation: wanted.rotation,
 		});
 	}
 	return { removeIds, updates };

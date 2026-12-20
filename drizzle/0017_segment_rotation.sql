@@ -1,0 +1,1 @@
+ALTER TABLE `map_segments` ADD `rotation` real DEFAULT 0 NOT NULL;

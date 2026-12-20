@@ -93,6 +93,35 @@ export function flowPointToFrame(point: FramePoint, box: FrameBox): FramePoint {
 	};
 }
 
+/**
+ * Rotate a flow point around a centre by `degrees` (clockwise in screen space,
+ * where y grows downward). Used by the frame rotation handle and the polygon
+ * vertex editor so handles follow the turned frame.
+ */
+export function rotatePointAround(
+	point: FramePoint,
+	center: FramePoint,
+	degrees: number,
+): FramePoint {
+	const radians = (degrees * Math.PI) / 180;
+	const cos = Math.cos(radians);
+	const sin = Math.sin(radians);
+	const dx = point.x - center.x;
+	const dy = point.y - center.y;
+	return {
+		x: center.x + dx * cos - dy * sin,
+		y: center.y + dx * sin + dy * cos,
+	};
+}
+
+/** Keep an angle in (-180, 180] so stored rotations stay small. */
+export function normalizeDegrees(degrees: number): number {
+	let normalized = degrees % 360;
+	if (normalized > 180) normalized -= 360;
+	if (normalized <= -180) normalized += 360;
+	return Math.round(normalized * 10) / 10;
+}
+
 /** Shoelace area; a flat outline (all points on one line) has zero area. */
 function polygonArea(points: readonly FramePoint[]): number {
 	let twiceArea = 0;

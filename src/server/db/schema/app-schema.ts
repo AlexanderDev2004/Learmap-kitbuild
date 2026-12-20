@@ -218,6 +218,9 @@ export const mapSegments = sqliteTable(
 		// Locked frames keep their position and size in the goal-map editor so
 		// accidental drags/resizes cannot move the segment around.
 		locked: integer("locked", { mode: "boolean" }).notNull().default(false),
+		// Frame rotation in degrees around the box centre. The box keeps its
+		// width/height; only the drawn outline turns.
+		rotation: real("rotation").notNull().default(0),
 		...timestamps,
 	},
 	(table) => [index("map_segments_goalMapId_idx").on(table.goalMapId)],

@@ -15,6 +15,7 @@ function segment(overrides: Partial<MapSegmentOutput> & { id: string }): MapSegm
 		frameBounds: null,
 		framePolygon: null,
 		locked: false,
+		rotation: 0,
 		...overrides,
 	};
 }
@@ -93,6 +94,7 @@ describe("planSegmentRestore", () => {
 			parentId: null,
 			color: null,
 			locked: false,
+			rotation: 0,
 		});
 		const plan = planSegmentRestore([now], [wanted]);
 		expect(plan.updates[0]).toMatchObject({
@@ -102,7 +104,17 @@ describe("planSegmentRestore", () => {
 			parentId: null,
 			color: null,
 			locked: false,
+			rotation: 0,
 		});
+	});
+
+	it("restores a frame rotation", () => {
+		const plan = planSegmentRestore(
+			[segment({ id: "a", rotation: 45 })],
+			[segment({ id: "a", rotation: 0 })],
+		);
+		expect(plan.updates).toHaveLength(1);
+		expect(plan.updates[0]).toMatchObject({ id: "a", rotation: 0 });
 	});
 
 	it("restores a pen-drawn outline", () => {

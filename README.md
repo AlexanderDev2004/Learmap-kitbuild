@@ -111,7 +111,13 @@ LearnMap reimplements the core KitBuild workflow with modern tooling:
 - **Segment** is one ordered unit inside a configuration. It has a name, color,
   member concepts and links, and a frame whose bounds can be moved or resized.
   Students work through the segments in order, or take the whole map as a
-  **Full Kit-Build** when the assignment offers it.
+  **Full Kit-Build** when the assignment offers it. Select a frame on the canvas
+  to edit it in place: drag the box to move it, drag any of its eight handles to
+  resize, drag the round handle above the top edge to rotate it (hold Shift for
+  15° steps), double-click the label to rename, pick a color from the palette,
+  or lock it so accidental drags cannot move it. The angle is saved on the
+  segment, so the box keeps its width and height while it turns, and the resize
+  handles follow the rotated outline.
 - **Frame** is the visual boundary around a segment. The **Frame** button wraps
   selected nodes in a rectangle; **Pen** draws a free-form outline. A frame made
   with **Frame** stays visual until you turn it into a segment from the advanced

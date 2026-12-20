@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import {
 	flowPointToFrame,
 	framePointToFlow,
+	rotatePointAround,
 	type FramePoint,
 } from "@/features/goal-map/lib/frame-polygon";
 import type { FrameBounds } from "@/features/goal-map/lib/segment-draft";
@@ -14,6 +15,8 @@ type SegmentPolygonEditorProps = {
 	/** Outline as percentages (0-100) of `bounds`; may extend outside it. */
 	points: readonly FramePoint[];
 	bounds: FrameBounds;
+	/** Rotation of the frame in degrees; vertex handles follow it. */
+	rotation?: number;
 	color: string;
 	label?: string;
 	/** Called continuously while a vertex is dragged. */
@@ -31,6 +34,7 @@ type SegmentPolygonEditorProps = {
 export function SegmentPolygonEditor({
 	points,
 	bounds,
+	rotation = 0,
 	color,
 	label,
 	onChange,
@@ -46,14 +50,20 @@ export function SegmentPolygonEditor({
 	const updateVertex = useCallback(
 		(index: number, clientX: number, clientY: number) => {
 			const flow = screenToFlowPosition({ x: clientX, y: clientY });
-			const nextPoint = flowPointToFrame(flow, bounds);
+			// The outline is drawn rotated around the box centre, so undo the
+			// rotation before converting back to frame percentages.
+			const center = {
+				x: bounds.x + bounds.w / 2,
+				y: bounds.y + bounds.h / 2,
+			};
+			const nextPoint = flowPointToFrame(rotatePointAround(flow, center, -rotation), bounds);
 			const next = pointsRef.current.map((point, pointIndex) =>
 				pointIndex === index ? nextPoint : point,
 			);
 			pointsRef.current = next;
 			onChange(next);
 		},
-		[bounds, onChange, screenToFlowPosition],
+		[bounds, onChange, rotation, screenToFlowPosition],
 	);
 
 	const startDrag = (index: number) => (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -90,14 +100,16 @@ export function SegmentPolygonEditor({
 		onCommit([...pointsRef.current]);
 	};
 
-	const screenPoints = useMemo(
-		() =>
-			points.map((point) => {
-				const flow = framePointToFlow(point, bounds);
-				return { x: flow.x * zoom + x, y: flow.y * zoom + y };
-			}),
-		[bounds, points, x, y, zoom],
-	);
+	const screenPoints = useMemo(() => {
+		const center = {
+			x: bounds.x + bounds.w / 2,
+			y: bounds.y + bounds.h / 2,
+		};
+		return points.map((point) => {
+			const flow = rotatePointAround(framePointToFlow(point, bounds), center, rotation);
+			return { x: flow.x * zoom + x, y: flow.y * zoom + y };
+		});
+	}, [bounds, points, rotation, x, y, zoom]);
 
 	return (
 		<div

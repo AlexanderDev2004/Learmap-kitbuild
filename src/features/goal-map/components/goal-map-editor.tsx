@@ -31,6 +31,7 @@ import { EditorShortcutsDialog } from "@/features/goal-map/components/editor-sho
 import { EditorToolbar } from "@/features/goal-map/components/editor-toolbar";
 import { PenFrameOverlay } from "@/features/goal-map/components/pen-frame-overlay";
 import { SaveDialog, WarningsPanel } from "@/features/goal-map/components/save-dialog";
+import { SegmentFrameResizer } from "@/features/goal-map/components/segment-frame-resizer";
 import { SegmentManagerDialog } from "@/features/goal-map/components/segment-manager-dialog";
 import { SegmentPolygonEditor } from "@/features/goal-map/components/segment-polygon-editor";
 import {
@@ -38,6 +39,7 @@ import {
 	type PendingSegmentView,
 	type SegmentConflictView,
 } from "@/features/goal-map/components/segment-quick-panel";
+import { SegmentRotateHandle } from "@/features/goal-map/components/segment-rotate-handle";
 import { useReviewState } from "@/features/goal-map/hooks/use-review-state";
 import { useSaveDialog } from "@/features/goal-map/hooks/use-save-dialog";
 import {
@@ -513,7 +515,8 @@ export function GoalMapEditor() {
 	// frames plus its own concepts and a leaf wraps its own concepts.
 	const segmentBoundsById = useMemo(() => {
 		const rfNodes = getNodes();
-		return resolveSegmentFrameBounds(activeSegments, stableNodes, frameBounds, (nodeId) => {
+		const storedBounds = { ...frameBounds, ...rotatedResizeOverrides };
+		return resolveSegmentFrameBounds(activeSegments, stableNodes, storedBounds, (nodeId) => {
 			const node = rfNodes.find((candidate) => candidate.id === nodeId);
 			if (!node?.measured) return undefined;
 			return {
@@ -521,7 +524,7 @@ export function GoalMapEditor() {
 				h: node.measured.height ?? 60,
 			};
 		});
-	}, [activeSegments, frameBounds, stableNodes, getNodes]);
+	}, [activeSegments, frameBounds, rotatedResizeOverrides, stableNodes, getNodes]);
 	const draftFrameBounds = useMemo(() => {
 		if (!segmentDraft) return null;
 		const ownBounds =
@@ -741,6 +744,68 @@ export function GoalMapEditor() {
 			});
 		},
 		[goalMapId, revertFramePolygon, saveFrameMutation, segments, recordSegmentAction],
+	);
+
+	const changeFrameBounds = useCallback((segmentId: string, bounds: FrameBounds) => {
+		setRotatedResizeOverrides((prev) => ({ ...prev, [segmentId]: bounds }));
+	}, []);
+
+	const commitFrameBounds = useCallback(
+		(segmentId: string, bounds: FrameBounds) => {
+			const segment = segments?.find((candidate) => candidate.id === segmentId);
+			if (!segment) {
+				setRotatedResizeOverrides((prev) => {
+					const next = { ...prev };
+					delete next[segmentId];
+					return next;
+				});
+				return;
+			}
+			recordSegmentAction();
+			setFrameBounds((prev) => ({ ...prev, [segmentId]: bounds }));
+			saveFrameMutation.mutate({
+				goalMapId,
+				id: segment.id,
+				name: segment.name,
+				configId: segment.configId,
+				orderIndex: segment.orderIndex,
+				color: segment.color ?? undefined,
+				nodeIds: directNodeIdsOf(segments ?? [], segment.id),
+				frameBounds: bounds,
+			});
+		},
+		[goalMapId, saveFrameMutation, segments, recordSegmentAction],
+	);
+
+	const changeFrameRotation = useCallback((segmentId: string, rotation: number) => {
+		setRotationOverrides((prev) => ({ ...prev, [segmentId]: rotation }));
+	}, []);
+
+	const commitFrameRotation = useCallback(
+		(segmentId: string, rotation: number) => {
+			const segment = segments?.find((candidate) => candidate.id === segmentId);
+			if (!segment) {
+				setRotationOverrides((prev) => {
+					const next = { ...prev };
+					delete next[segmentId];
+					return next;
+				});
+				return;
+			}
+			recordSegmentAction();
+			setRotationOverrides((prev) => ({ ...prev, [segmentId]: rotation }));
+			saveFrameMutation.mutate({
+				goalMapId,
+				id: segment.id,
+				name: segment.name,
+				configId: segment.configId,
+				orderIndex: segment.orderIndex,
+				color: segment.color ?? undefined,
+				nodeIds: directNodeIdsOf(segments ?? [], segment.id),
+				rotation,
+			});
+		},
+		[goalMapId, saveFrameMutation, segments, recordSegmentAction],
 	);
 
 	const changeDraftPolygon = useCallback((points: FramePoint[]) => {
@@ -1192,6 +1257,60 @@ export function GoalMapEditor() {
 	const [polygonOverrides, setPolygonOverrides] = useState<Record<string, FramePoint[]>>({});
 	const polygonOverridesRef = useRef(polygonOverrides);
 	polygonOverridesRef.current = polygonOverrides;
+	// Live rotation while the handle is dragged; cleared once the server
+	// returns the same angle so saved data becomes the source of truth again.
+	const [rotationOverrides, setRotationOverrides] = useState<Record<string, number>>({});
+	const rotationOverridesRef = useRef(rotationOverrides);
+	rotationOverridesRef.current = rotationOverrides;
+	// Live box while a rotated frame is resized from its own overlay handles;
+	// cleared once the saved bounds match so stored data wins again.
+	const [rotatedResizeOverrides, setRotatedResizeOverrides] = useState<
+		Record<string, FrameBounds>
+	>({});
+	const rotatedResizeOverridesRef = useRef(rotatedResizeOverrides);
+	rotatedResizeOverridesRef.current = rotatedResizeOverrides;
+
+	useEffect(() => {
+		if (!segments) return;
+		setRotatedResizeOverrides((prev) => {
+			let changed = false;
+			const next: Record<string, FrameBounds> = {};
+			for (const [segmentId, box] of Object.entries(prev)) {
+				const segment = segments.find((candidate) => candidate.id === segmentId);
+				const stored = segment?.frameBounds;
+				if (
+					!segment ||
+					(stored &&
+						Math.abs(stored.x - box.x) < 0.5 &&
+						Math.abs(stored.y - box.y) < 0.5 &&
+						Math.abs(stored.w - box.w) < 0.5 &&
+						Math.abs(stored.h - box.h) < 0.5)
+				) {
+					changed = true;
+					continue;
+				}
+				next[segmentId] = box;
+			}
+			return changed ? next : prev;
+		});
+	}, [segments]);
+
+	useEffect(() => {
+		if (!segments) return;
+		setRotationOverrides((prev) => {
+			let changed = false;
+			const next: Record<string, number> = {};
+			for (const [segmentId, rotation] of Object.entries(prev)) {
+				const segment = segments.find((candidate) => candidate.id === segmentId);
+				if (!segment || Math.abs(segment.rotation - rotation) < 0.05) {
+					changed = true;
+					continue;
+				}
+				next[segmentId] = rotation;
+			}
+			return changed ? next : prev;
+		});
+	}, [segments]);
 
 	useEffect(() => {
 		if (!segments) return;
@@ -1287,7 +1406,9 @@ export function GoalMapEditor() {
 						SEGMENT_COLOR_PALETTE[placedIndex % SEGMENT_COLOR_PALETTE.length],
 					headerOffset: headerOffsets[placedIndex],
 					polygon: polygonOverrides[segment.id] ?? segment.framePolygon ?? undefined,
+					rotation: rotationOverrides[segment.id] ?? segment.rotation,
 					locked: segment.locked,
+					onToggleLock: () => toggleSegmentLock(segment),
 					onDelete: () => {
 						const segmentName = segment.name || "this segment";
 						const suffix =
@@ -1310,19 +1431,25 @@ export function GoalMapEditor() {
 			} as Node;
 			return frameNode;
 		});
-	}, [activeSegments, segmentBoundsById, polygonOverrides, selectedIdSet]);
+	}, [
+		activeSegments,
+		segmentBoundsById,
+		polygonOverrides,
+		rotationOverrides,
+		selectedIdSet,
+		toggleSegmentLock,
+	]);
 
-	// Selected Pen-drawn frames expose free-form vertex handles. When a segment
-	// draft is active its own outline takes over (the saved frame is hidden).
-	const selectedPolygonFrames = useMemo(() => {
+	// Selected frames that can be edited in place: their box, rotation, Pen
+	// outline (when present), color, and name. Locked frames and frames hidden
+	// behind a draft are skipped.
+	const selectedFrameShapes = useMemo(() => {
 		if (reviewMode || penMode || segmentDraft) return [];
 		return [...selectedIdSet].flatMap((id) => {
 			if (!id.startsWith("segment-frame-")) return [];
 			const segmentId = id.slice("segment-frame-".length);
 			const segment = activeSegments.find((candidate) => candidate.id === segmentId);
 			if (!segment || segment.locked) return [];
-			const points = polygonOverrides[segmentId] ?? segment.framePolygon;
-			if (!points || points.length < 3) return [];
 			const node = segmentFrameNodes.find((candidate) => candidate.id === id);
 			if (!node) return [];
 			const bounds: FrameBounds = {
@@ -1332,11 +1459,15 @@ export function GoalMapEditor() {
 				h: cssPixels(node.style?.height),
 			};
 			if (bounds.w <= 0 || bounds.h <= 0) return [];
+			const polygon = polygonOverrides[segmentId] ?? segment.framePolygon;
+			const hasPolygon = Boolean(polygon && polygon.length >= 3);
 			return [
 				{
 					segmentId,
-					points,
+					points: hasPolygon && polygon ? polygon : null,
+					hasPolygon,
 					bounds,
+					rotation: rotationOverrides[segmentId] ?? segment.rotation,
 					color: segment.color ?? SEGMENT_COLOR_PALETTE[0],
 					label: segment.name,
 				},
@@ -1346,11 +1477,21 @@ export function GoalMapEditor() {
 		activeSegments,
 		penMode,
 		polygonOverrides,
+		rotationOverrides,
 		reviewMode,
 		segmentDraft,
 		segmentFrameNodes,
 		selectedIdSet,
 	]);
+
+	// Pen-drawn frames additionally expose per-vertex handles.
+	const selectedPolygonFrames = useMemo(
+		() =>
+			selectedFrameShapes.flatMap((frame) =>
+				frame.hasPolygon && frame.points ? [{ ...frame, points: frame.points }] : [],
+			),
+		[selectedFrameShapes],
+	);
 
 	const draftPolygonFrame = useMemo(() => {
 		if (reviewMode || penMode || !segmentDraft || !draftFrameBounds) return null;
@@ -1509,6 +1650,9 @@ export function GoalMapEditor() {
 					typeof data.label === "string" && data.label.trim()
 						? data.label.trim()
 						: segment.name;
+				// Renaming or recoloring from the frame is undoable like any other
+				// segment edit.
+				recordSegmentAction();
 				// saveSegment overwrites every field, so always send the full record.
 				saveSegmentMutation.mutate({
 					goalMapId,
@@ -1528,7 +1672,7 @@ export function GoalMapEditor() {
 				),
 			});
 		},
-		[stableNodes, send, segments, saveSegmentMutation, goalMapId],
+		[stableNodes, send, segments, saveSegmentMutation, goalMapId, recordSegmentAction],
 	);
 
 	const startSegmentDraft = useCallback(
@@ -2724,12 +2868,41 @@ export function GoalMapEditor() {
 							key={`polygon-${frame.segmentId}`}
 							points={frame.points}
 							bounds={frame.bounds}
+							rotation={frame.rotation}
 							color={frame.color}
 							label={frame.label}
 							onChange={(next) => changeFramePolygon(frame.segmentId, next)}
 							onCommit={(next) =>
 								commitFramePolygon(frame.segmentId, next, frame.bounds)
 							}
+						/>
+					))}
+
+				{!reviewMode &&
+					selectedFrameShapes
+						.filter((frame) => frame.rotation !== 0)
+						.map((frame) => (
+							<SegmentFrameResizer
+								key={`resize-${frame.segmentId}`}
+								bounds={frame.bounds}
+								rotation={frame.rotation}
+								color={frame.color}
+								label={frame.label}
+								onChange={(next) => changeFrameBounds(frame.segmentId, next)}
+								onCommit={(next) => commitFrameBounds(frame.segmentId, next)}
+							/>
+						))}
+
+				{!reviewMode &&
+					selectedFrameShapes.map((frame) => (
+						<SegmentRotateHandle
+							key={`rotate-${frame.segmentId}`}
+							bounds={frame.bounds}
+							rotation={frame.rotation}
+							color={frame.color}
+							label={frame.label}
+							onChange={(next) => changeFrameRotation(frame.segmentId, next)}
+							onCommit={(next) => commitFrameRotation(frame.segmentId, next)}
 						/>
 					))}
 

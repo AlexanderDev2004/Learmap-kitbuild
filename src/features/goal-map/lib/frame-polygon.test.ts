@@ -4,6 +4,8 @@ import {
 	flowPointToFrame,
 	framePointToFlow,
 	isPointInPolygon,
+	normalizeDegrees,
+	rotatePointAround,
 	toFramePolygon,
 	type FramePoint,
 } from "@/features/goal-map/lib/frame-polygon";
@@ -71,6 +73,42 @@ describe("frame point conversions", () => {
 	it("allows vertices outside the box", () => {
 		expect(flowPointToFrame({ x: 50, y: 0 }, box)).toEqual({ x: -25, y: -50 });
 		expect(flowPointToFrame({ x: 400, y: 250 }, box)).toEqual({ x: 150, y: 200 });
+	});
+});
+
+describe("rotatePointAround", () => {
+	const center = { x: 200, y: 150 };
+
+	it("turns a point 90° clockwise around the centre", () => {
+		// Straight above the centre swings to its right.
+		const rotated = rotatePointAround({ x: 200, y: 50 }, center, 90);
+		expect(rotated.x).toBeCloseTo(300, 5);
+		expect(rotated.y).toBeCloseTo(150, 5);
+	});
+
+	it("returns to the original point after a full turn", () => {
+		const once = rotatePointAround({ x: 260, y: 110 }, center, 360);
+		expect(once.x).toBeCloseTo(260, 5);
+		expect(once.y).toBeCloseTo(110, 5);
+	});
+
+	it("round-trips with the opposite angle", () => {
+		const forward = rotatePointAround({ x: 260, y: 110 }, center, 35);
+		const back = rotatePointAround(forward, center, -35);
+		expect(back.x).toBeCloseTo(260, 5);
+		expect(back.y).toBeCloseTo(110, 5);
+	});
+});
+
+describe("normalizeDegrees", () => {
+	it("keeps angles in (-180, 180]", () => {
+		expect(normalizeDegrees(0)).toBe(0);
+		expect(normalizeDegrees(90)).toBe(90);
+		expect(normalizeDegrees(180)).toBe(180);
+		expect(normalizeDegrees(270)).toBe(-90);
+		expect(normalizeDegrees(-270)).toBe(90);
+		expect(normalizeDegrees(360)).toBe(0);
+		expect(normalizeDegrees(725)).toBe(5);
 	});
 });
 

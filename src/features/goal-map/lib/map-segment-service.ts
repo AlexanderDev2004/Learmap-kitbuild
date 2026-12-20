@@ -59,6 +59,8 @@ export const SaveSegmentInput = Schema.Struct({
 	// Locked segments keep their frame position/size in the editor. Omitted =
 	// keep the stored lock flag (rename/reorder/frame drag omit it).
 	locked: Schema.optional(Schema.Boolean),
+	// Frame rotation in degrees around the box centre. Omitted = keep stored.
+	rotation: Schema.optional(Schema.Number),
 });
 export type SaveSegmentInput = typeof SaveSegmentInput.Type;
 
@@ -120,6 +122,8 @@ export type MapSegmentOutput = {
 	framePolygon: FramePolygonInput | null;
 	/** True while the frame is locked in the goal-map editor. */
 	locked: boolean;
+	/** Frame rotation in degrees around the box centre (0 = upright). */
+	rotation: number;
 };
 
 export type SegmentConfigOutput = {
@@ -332,6 +336,7 @@ export const duplicateSegmentConfig = Effect.fn("duplicateSegmentConfig")(functi
 				frameBounds: segment.frameBounds,
 				framePolygon: segment.framePolygon,
 				locked: segment.locked,
+				rotation: segment.rotation,
 			})),
 		);
 	}
@@ -407,6 +412,7 @@ export const copyGoalMapSegments = Effect.fn("copyGoalMapSegments")(function* (
 				frameBounds: segment.frameBounds,
 				framePolygon: segment.framePolygon,
 				locked: segment.locked,
+				rotation: segment.rotation,
 			})),
 		);
 	}
@@ -558,6 +564,7 @@ export const listSegments = Effect.fn("listSegments")(function* (input: ListSegm
 						: null,
 				framePolygon: toFramePolygon(row.framePolygon),
 				locked: row.locked,
+				rotation: row.rotation ?? 0,
 			},
 		];
 	});
@@ -650,6 +657,7 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 			...(input.frameBounds === undefined ? {} : { frameBounds: input.frameBounds }),
 			...(input.framePolygon === undefined ? {} : { framePolygon: input.framePolygon }),
 			...(input.locked === undefined ? {} : { locked: input.locked }),
+			...(input.rotation === undefined ? {} : { rotation: input.rotation }),
 		};
 		yield* db
 			.update(mapSegments)
@@ -717,6 +725,7 @@ export const saveSegment = Effect.fn("saveSegment")(function* (input: SaveSegmen
 		frameBounds: input.frameBounds ?? null,
 		framePolygon: input.framePolygon ?? null,
 		locked: input.locked ?? false,
+		rotation: input.rotation ?? 0,
 	});
 	yield* claimConcepts(
 		input.goalMapId,
@@ -816,6 +825,7 @@ export const replaceDepthSegments = Effect.fn("replaceDepthSegments")(function* 
 			frameBounds: null,
 			framePolygon: null,
 			locked: false,
+			rotation: 0,
 		});
 	}
 

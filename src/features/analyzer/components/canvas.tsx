@@ -196,6 +196,7 @@ function AnalyticsCanvasInner({
 					color: segment.color ?? "#64748b",
 					headerOffset: headerOffsets[placedIndex],
 					polygon: segment.framePolygon ?? undefined,
+					rotation: segment.rotation,
 					verdict: verdict
 						? { text: formatSegmentVerdict(verdict), tone: verdict.tone }
 						: undefined,

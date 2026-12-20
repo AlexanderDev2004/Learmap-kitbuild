@@ -39,6 +39,7 @@ function makeSegment(overrides: Partial<MapSegmentOutput> = {}): MapSegmentOutpu
 		frameBounds: null,
 		framePolygon: null,
 		locked: false,
+		rotation: 0,
 		...overrides,
 	};
 }
