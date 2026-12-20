@@ -144,3 +144,28 @@ compatible: the old Worker ignores them, and the new Worker requires them for
 segment saves. Run the migration before deploying the Worker that reads
 `parent_id` and `locked`; otherwise saving segments fails with a server error.
 There is no contract phase.
+
+## Follow-up 0017: segment rotation
+
+Stored frame rotation adds `map_segments.rotation` (`real DEFAULT 0 NOT NULL`,
+migration 0017). Production still predates Drizzle's migration history, so do
+NOT run `drizzle-kit migrate` or `drizzle-kit push` there. Use the targeted
+script with `.env.prod`:
+
+```bash
+# 1. Read-only: check the column and current segment counts.
+vpx tsx --env-file=.env.prod scripts/prod/segment-rotation-migration.ts audit
+
+# 2. Full logical backup before changing the schema.
+vpx tsx --env-file=.env.prod scripts/prod/segmentation-migration.ts backup
+
+# 3. Add the missing column. Dry run without --apply.
+vpx tsx --env-file=.env.prod scripts/prod/segment-rotation-migration.ts expand --apply
+
+# 4. Assert the column exists and the existing rows are intact.
+vpx tsx --env-file=.env.prod scripts/prod/segment-rotation-migration.ts verify
+```
+
+The column is additive and backward compatible. Run it before deploying a
+Worker that reads `rotation`; otherwise saving a segment fails with a server
+error.
