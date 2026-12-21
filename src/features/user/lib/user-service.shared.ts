@@ -23,9 +23,9 @@ export const UpdateUserInput = Schema.Struct({
 	studentId: Schema.optionalWith(Schema.String, { nullable: true }),
 	age: Schema.optionalWith(Schema.Number, { nullable: true }),
 	motivation: Schema.optionalWith(Schema.String, { nullable: true }),
-	studyGroup: Schema.optionalWith(Schema.Union(Schema.Literal("experiment", "control")), {
-		nullable: true,
-	}),
+	studyGroup: Schema.optional(
+		Schema.NullOr(Schema.Union(Schema.Literal("experiment"), Schema.Literal("control"))),
+	),
 });
 
 export type UpdateUserInput = typeof UpdateUserInput.Type;
@@ -109,9 +109,9 @@ export const CreateUserInput = Schema.Struct({
 	studentId: Schema.optionalWith(Schema.String, { nullable: true }),
 	// Which learner experience this student gets. Null leaves them without a
 	// condition, and the learner map then renders nothing for them.
-	studyGroup: Schema.optionalWith(Schema.Union(Schema.Literal("experiment", "control")), {
-		nullable: true,
-	}),
+	studyGroup: Schema.optional(
+		Schema.NullOr(Schema.Union(Schema.Literal("experiment"), Schema.Literal("control"))),
+	),
 });
 
 export type CreateUserInput = typeof CreateUserInput.Type;

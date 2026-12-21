@@ -468,9 +468,17 @@ export function LearnerMapEditor() {
 
 	if (snapshot.matches("error") || !assignmentData || !condition) {
 		return (
-			<div className="h-full flex items-center justify-center">
-				<div className="text-muted-foreground">
-					{!condition ? "Assignment group not assigned" : "Assignment not found"}
+			<div className="h-full flex items-center justify-center p-6">
+				<div className="max-w-md text-center space-y-2">
+					<p className="font-medium">
+						{!condition ? "Kelompok belajarmu belum diatur" : "Assignment not found"}
+					</p>
+					{!condition && (
+						<p className="text-sm text-muted-foreground">
+							Minta guru atau admin mengatur kelompok belajar akunmu (experiment atau
+							control), lalu muat ulang halaman ini.
+						</p>
+					)}
 				</div>
 			</div>
 		);

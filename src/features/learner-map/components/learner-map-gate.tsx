@@ -6,6 +6,7 @@ import {
 	FlaskConicalIcon,
 	LayersIcon,
 	MapIcon,
+	UsersIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -199,21 +200,51 @@ export function PreTestRequiredNotice({
 				</CardHeader>
 				<CardContent className="flex flex-col gap-2">
 					{preTestFormId && (
-						<Link
-							to="/dashboard/forms/take"
-							search={{
-								formId: preTestFormId,
-								redirectBack: `/dashboard/learner-map/${assignmentId}`,
-							}}
-						>
-							<Button className="w-full">Ambil Pre-Test</Button>
-						</Link>
-					)}
-					<Link to="/dashboard/assignments/$assignmentId" params={{ assignmentId }}>
-						<Button variant="outline" className="w-full">
-							Kembali ke Assignment
+						<Button asChild className="w-full">
+							<Link
+								to="/dashboard/forms/take"
+								search={{
+									formId: preTestFormId,
+									redirectBack: `/dashboard/learner-map/${assignmentId}`,
+								}}
+							>
+								Ambil Pre-Test
+							</Link>
 						</Button>
-					</Link>
+					)}
+					<Button variant="outline" asChild className="w-full">
+						<Link to="/dashboard/assignments/$assignmentId" params={{ assignmentId }}>
+							Kembali ke Assignment
+						</Link>
+					</Button>
+				</CardContent>
+			</Card>
+		</div>
+	);
+}
+
+/** Canvas cannot open until an admin puts the student in a study group. */
+export function StudyGroupRequiredNotice({ assignmentId }: { assignmentId: string }) {
+	return (
+		<div className="flex h-full items-center justify-center bg-muted/30 p-6">
+			<Card className="w-full max-w-md">
+				<CardHeader>
+					<div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+						<UsersIcon className="size-5" />
+					</div>
+					<CardTitle>Kelompok belajarmu belum diatur</CardTitle>
+					<CardDescription>
+						Akunmu belum masuk kelompok belajar Experiment atau Control. Minta guru atau
+						admin mengatur kelompok belajarmu, lalu muat ulang halaman ini untuk mulai
+						mengerjakan Kit-Build.
+					</CardDescription>
+				</CardHeader>
+				<CardContent>
+					<Button variant="outline" asChild className="w-full">
+						<Link to="/dashboard/assignments/$assignmentId" params={{ assignmentId }}>
+							Kembali ke Assignment
+						</Link>
+					</Button>
 				</CardContent>
 			</Card>
 		</div>

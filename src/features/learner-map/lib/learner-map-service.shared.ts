@@ -284,8 +284,33 @@ export class SegmentChoiceError extends Data.TaggedError("SegmentChoiceError")<{
 
 export function mapStudyGroupToCondition(
 	studyGroup: "experiment" | "control" | null,
-): ExperimentCondition {
-	return studyGroup === "experiment" ? "concept_map" : "summarizing";
+): ExperimentCondition | null {
+	if (studyGroup === "experiment") return "concept_map";
+	if (studyGroup === "control") return "summarizing";
+	return null;
+}
+
+/**
+ * Whether a save request fits the learner's condition. Map fields belong to
+ * the experiment (concept map) condition and controlText to the control
+ * (summarizing) condition. Unassigned and mixed saves are refused so a save
+ * cannot create a draft or mix treatments in one attempt.
+ */
+export function saveContentMatchesCondition(
+	condition: ExperimentCondition | null,
+	data: {
+		nodes?: string | null;
+		edges?: string | null;
+		controlText?: string | null;
+	},
+): boolean {
+	if (!condition) return false;
+	const hasMap = data.nodes !== undefined || data.edges !== undefined;
+	const hasSummary = data.controlText !== undefined;
+	if (hasMap && hasSummary) return false;
+	if (hasMap) return condition === "concept_map";
+	if (hasSummary) return condition === "summarizing";
+	return true;
 }
 
 export const getAssignmentMembership = Effect.fn("getAssignmentMembership")(function* (

@@ -158,12 +158,20 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 		}
 	}
 
+	const userRows = yield* db
+		.select({ studyGroup: user.studyGroup })
+		.from(user)
+		.where(and(eq(user.id, userId), isNull(user.deletedAt)))
+		.limit(1);
+	const studyGroup = userRows[0]?.studyGroup ?? null;
+
 	const uniqueAssignments = new Map(
 		assignmentsData.map((row) => {
 			const latestLearnerMap = latestLearnerMapByAssignment.get(row.id);
 			return [
 				row.id,
 				{
+					studyGroup,
 					id: row.id,
 					title: row.title,
 					description: row.description,

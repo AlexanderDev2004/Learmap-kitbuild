@@ -16,6 +16,7 @@ import {
 
 import { compareMaps, EdgeSchema, NodeSchema } from "./comparator";
 import {
+	AccessDeniedError,
 	AssignmentNotFoundError,
 	ChooseSegmentConfigInput,
 	effectiveSegmentationOffer,
@@ -32,6 +33,7 @@ import {
 	requireAssignmentCondition,
 	requireAssignmentMembership,
 	resolveLearnerSegmentation,
+	saveContentMatchesCondition,
 	SegmentChoiceError,
 	SegmentNotFoundError,
 	SubmitLearnerMapInput,
@@ -80,7 +82,10 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 		return yield* new AssignmentNotFoundError({ assignmentId: data.assignmentId });
 	}
 
-	yield* requireAssignmentMembership(userId, data.assignmentId);
+	const membership = yield* requireAssignmentMembership(userId, data.assignmentId);
+	if (!saveContentMatchesCondition(membership.condition, data)) {
+		return yield* new AccessDeniedError({ assignmentId: data.assignmentId });
+	}
 
 	// nodes/edges arrive as JSON strings over the wire, but the columns are
 	// drizzle mode:"json" which serializes on its own — storing the string
@@ -228,7 +233,13 @@ export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
 		return yield* new AssignmentNotFoundError({ assignmentId: input.assignmentId });
 	}
 
-	yield* requireAssignmentMembership(userId, input.assignmentId);
+	const membership = yield* requireAssignmentMembership(userId, input.assignmentId);
+	if (!membership.condition) {
+		return yield* new SegmentChoiceError({
+			message: "Kelompok belajarmu belum diatur. Hubungi guru atau admin.",
+			code: "STUDY_GROUP_REQUIRED",
+		});
+	}
 
 	const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
 		? assignment.allowedConfigIds
@@ -520,7 +531,13 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 		return yield* new PreviousAttemptNotSubmittedError({ learnerMapId: existing.id });
 	}
 
-	yield* requireAssignmentMembership(userId, input.assignmentId);
+	const membership = yield* requireAssignmentMembership(userId, input.assignmentId);
+	if (!membership.condition) {
+		return yield* new SegmentChoiceError({
+			message: "Kelompok belajarmu belum diatur. Hubungi guru atau admin.",
+			code: "STUDY_GROUP_REQUIRED",
+		});
+	}
 	const assignmentRows = yield* db
 		.select({
 			goalMapId: assignments.goalMapId,
@@ -718,7 +735,9 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 		return yield* new AssignmentNotFoundError({ assignmentId: data.assignmentId });
 	}
 
-	yield* requireAssignmentMembership(userId, data.assignmentId);
+	// Segment timing belongs to the concept-map (experiment) condition; a
+	// control or unassigned learner has no segment bar to log time against.
+	yield* requireAssignmentCondition(userId, data.assignmentId, "concept_map");
 
 	// The segment must belong to this assignment's goal map: a client could
 	// otherwise log time against another map's segment and skew per-segment

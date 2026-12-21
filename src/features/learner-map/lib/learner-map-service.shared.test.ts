@@ -9,6 +9,7 @@ import {
 	recordCompletedScore,
 	type SegmentationOffer,
 	resolveLearnerSegmentation,
+	saveContentMatchesCondition,
 } from "./learner-map-service.shared";
 
 const offer = (overrides: Partial<SegmentationOffer> = {}): SegmentationOffer => ({
@@ -350,7 +351,44 @@ describe("mapStudyGroupToCondition", () => {
 		expect(mapStudyGroupToCondition("control")).toBe("summarizing");
 	});
 
-	it("should map null to 'summarizing'", () => {
-		expect(mapStudyGroupToCondition(null)).toBe("summarizing");
+	it("should map null to no condition", () => {
+		expect(mapStudyGroupToCondition(null)).toBeNull();
+	});
+});
+
+describe("saveContentMatchesCondition", () => {
+	it("refuses an unassigned learner even without content fields", () => {
+		expect(saveContentMatchesCondition(null, {})).toBe(false);
+		expect(saveContentMatchesCondition(null, { nodes: "[]" })).toBe(false);
+	});
+
+	it("lets experiment save map fields but not a summary", () => {
+		expect(saveContentMatchesCondition("concept_map", { nodes: "[]", edges: "[]" })).toBe(true);
+		expect(saveContentMatchesCondition("concept_map", { controlText: "summary" })).toBe(false);
+	});
+
+	it("lets control save a summary but not map fields", () => {
+		expect(saveContentMatchesCondition("summarizing", { controlText: "summary" })).toBe(true);
+		expect(saveContentMatchesCondition("summarizing", { nodes: "[]" })).toBe(false);
+	});
+
+	it("refuses a save that mixes both treatments", () => {
+		expect(
+			saveContentMatchesCondition("concept_map", {
+				nodes: "[]",
+				controlText: "summary",
+			}),
+		).toBe(false);
+		expect(
+			saveContentMatchesCondition("summarizing", {
+				nodes: "[]",
+				controlText: "summary",
+			}),
+		).toBe(false);
+	});
+
+	it("allows an assigned learner to save without content fields", () => {
+		expect(saveContentMatchesCondition("concept_map", {})).toBe(true);
+		expect(saveContentMatchesCondition("summarizing", {})).toBe(true);
 	});
 });

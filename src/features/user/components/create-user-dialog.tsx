@@ -40,7 +40,7 @@ const CreateUserFormSchema = Schema.Struct({
 	name: NonEmpty("Name"),
 	role: Schema.Literal("student", "teacher", "admin"),
 	studentId: Schema.String,
-	studyGroup: Schema.Literal("experiment", "control"),
+	studyGroup: Schema.Literal("experiment", "control", "unassigned"),
 });
 
 interface CreateUserDialogProps {
@@ -68,8 +68,8 @@ export function CreateUserDialog({ isAdmin }: CreateUserDialogProps) {
 			role: "student" as "student" | "teacher" | "admin",
 			studentId: "",
 			// Students need a condition to see anything, so pick the common one
-			// rather than silently leaving them without one.
-			studyGroup: "experiment" as "experiment" | "control",
+			// by default; Unassigned lets an admin assign it later.
+			studyGroup: "experiment" as "experiment" | "control" | "unassigned",
 		},
 		validators: {
 			onSubmit: Schema.standardSchemaV1(CreateUserFormSchema),
@@ -81,7 +81,12 @@ export function CreateUserDialog({ isAdmin }: CreateUserDialogProps) {
 				name: value.name,
 				role: value.role,
 				studentId: value.studentId || undefined,
-				studyGroup: value.role === "student" ? value.studyGroup : undefined,
+				studyGroup:
+					value.role === "student"
+						? value.studyGroup === "unassigned"
+							? null
+							: value.studyGroup
+						: undefined,
 			});
 		},
 	});
@@ -208,7 +213,10 @@ export function CreateUserDialog({ isAdmin }: CreateUserDialogProps) {
 											value={field.state.value}
 											onValueChange={(value) =>
 												field.handleChange(
-													value as "experiment" | "control",
+													value as
+														| "experiment"
+														| "control"
+														| "unassigned",
 												)
 											}
 										>
@@ -220,11 +228,15 @@ export function CreateUserDialog({ isAdmin }: CreateUserDialogProps) {
 													Experiment
 												</SelectItem>
 												<SelectItem value="control">Control</SelectItem>
+												<SelectItem value="unassigned">
+													Unassigned
+												</SelectItem>
 											</SelectContent>
 										</Select>
 										<p className="text-xs text-muted-foreground">
 											Experiment builds the concept map; control writes a
-											summary instead.
+											summary instead. Unassigned can be set later from the
+											user details.
 										</p>
 									</div>
 								)}

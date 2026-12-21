@@ -12,7 +12,9 @@ import {
 	listUnregisteredWhitelistEntries,
 } from "./whitelist-service.queries";
 import {
+	UpdateWhitelistStudyGroupInput,
 	WhitelistAlreadyClaimedError,
+	WhitelistEntryNotFoundError,
 	WhitelistImportFailedError,
 	type WhitelistImportResult,
 	WhitelistCsvRow,
@@ -36,6 +38,19 @@ export const whitelistCsvParseOptions = {
 	delimiter: "",
 	transformHeader: (header: string) => header.trim().toLowerCase().replace(/\s+/g, ""),
 } satisfies Papa.ParseConfig;
+
+/**
+ * Fields a CSV row writes to an existing whitelist entry. An empty Group cell
+ * is left out so re-importing to refresh names or cohorts never wipes a group
+ * an admin already picked in the whitelist panel.
+ */
+export function whitelistCsvUpsertFields(row: WhitelistCsvRow) {
+	return {
+		name: row.name,
+		cohortId: row.cohortId ?? null,
+		...(row.studyGroup ? { studyGroup: row.studyGroup } : {}),
+	};
+}
 
 export const importWhitelistCsv = Effect.fn("importWhitelistCsv")((csvText: string) =>
 	Effect.gen(function* () {
@@ -102,9 +117,7 @@ export const importWhitelistCsv = Effect.fn("importWhitelistCsv")((csvText: stri
 				.onConflictDoUpdate({
 					target: whitelistEntries.studentId,
 					set: {
-						name: row.name,
-						cohortId: row.cohortId ?? null,
-						studyGroup: row.studyGroup ?? null,
+						...whitelistCsvUpsertFields(row),
 						updatedAt: new Date(),
 					},
 				});
@@ -113,6 +126,21 @@ export const importWhitelistCsv = Effect.fn("importWhitelistCsv")((csvText: stri
 		return { importedCount: rows.length } satisfies WhitelistImportResult;
 	}),
 );
+
+export const updateWhitelistStudyGroup = Effect.fn("updateWhitelistStudyGroup")(function* (
+	input: UpdateWhitelistStudyGroupInput,
+) {
+	const db = yield* Database;
+	const updated = yield* db
+		.update(whitelistEntries)
+		.set({ studyGroup: input.studyGroup, updatedAt: new Date() })
+		.where(and(eq(whitelistEntries.id, input.id), isNull(whitelistEntries.deletedAt)))
+		.returning({ id: whitelistEntries.id });
+	if (updated.length === 0) {
+		return yield* new WhitelistEntryNotFoundError({ id: input.id });
+	}
+	return true;
+});
 
 export const deleteWhitelistEntry = Effect.fn("deleteWhitelistEntry")((entryId: string) =>
 	Effect.gen(function* () {

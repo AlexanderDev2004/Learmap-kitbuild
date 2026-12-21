@@ -19,6 +19,13 @@ export const StudyGroupSchema = Schema.Union(
 	Schema.Literal("control"),
 );
 
+export const UpdateWhitelistStudyGroupInput = Schema.Struct({
+	id: NonEmpty("Whitelist entry ID"),
+	studyGroup: Schema.NullOr(StudyGroupSchema),
+});
+
+export type UpdateWhitelistStudyGroupInput = typeof UpdateWhitelistStudyGroupInput.Type;
+
 export const WhitelistCsvRow = Schema.Struct({
 	studentId: NonEmpty("Student ID"),
 	name: NonEmpty("Name"),
@@ -55,4 +62,8 @@ export class WhitelistAlreadyClaimedError extends Data.TaggedError("WhitelistAlr
 
 export class WhitelistImportFailedError extends Data.TaggedError("WhitelistImportFailedError")<{
 	readonly message: string;
+}> {}
+
+export class WhitelistEntryNotFoundError extends Data.TaggedError("WhitelistEntryNotFoundError")<{
+	readonly id: string;
 }> {}

@@ -6,9 +6,11 @@ import {
 	deleteWhitelistEntry,
 	importWhitelistCsv,
 	listUnregisteredWhitelist,
+	updateWhitelistStudyGroup,
 } from "@/features/whitelist/lib/whitelist-service.mutations";
 import { getWhitelistEntryByStudentId } from "@/features/whitelist/lib/whitelist-service.queries";
 import {
+	UpdateWhitelistStudyGroupInput,
 	WhitelistImportInput,
 	WhitelistLookupInput,
 } from "@/features/whitelist/lib/whitelist-service.shared";
@@ -76,6 +78,26 @@ export const deleteWhitelistEntryRpc = createServerFn({ method: "POST" })
 		),
 	);
 
+export const updateWhitelistStudyGroupRpc = createServerFn({ method: "POST" })
+	.middleware([requireRoleMiddleware("admin")])
+	.inputValidator((raw) => Schema.decodeUnknownSync(UpdateWhitelistStudyGroupInput)(raw))
+	.handler(({ data }) =>
+		AppRuntime.runPromise(
+			updateWhitelistStudyGroup(data).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("updateWhitelistStudyGroup"),
+				Effect.tapError(logRpcError("updateWhitelistStudyGroup")),
+				Effect.catchTags({
+					WhitelistEntryNotFoundError: () => Rpc.notFound("Whitelist entry"),
+				}),
+				Effect.catchAll(logAndReturnError("updateWhitelistStudyGroup")),
+				Effect.catchAllDefect(logAndReturnDefect("updateWhitelistStudyGroup")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
 export const importWhitelistCsvRpc = createServerFn({ method: "POST" })
 	.middleware([requireRoleMiddleware("admin")])
 	.inputValidator((raw) => Schema.decodeUnknownSync(WhitelistImportInput)(raw))
@@ -117,5 +139,11 @@ export const WhitelistRpc = {
 		mutationOptions({
 			mutationKey: [...WhitelistRpc.whitelist(), "delete"],
 			mutationFn: (data: { id: string }) => deleteWhitelistEntryRpc({ data }),
+		}),
+	updateStudyGroup: () =>
+		mutationOptions({
+			mutationKey: [...WhitelistRpc.whitelist(), "updateStudyGroup"],
+			mutationFn: (data: UpdateWhitelistStudyGroupInput) =>
+				updateWhitelistStudyGroupRpc({ data }),
 		}),
 };

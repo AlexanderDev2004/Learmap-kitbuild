@@ -41,6 +41,7 @@ interface PhaseConfig {
 }
 
 type AssignmentData = {
+	studyGroup: "experiment" | "control" | null;
 	preTestFormId: string | null;
 	preTestCompleted: boolean;
 	postTestFormId: string | null;
@@ -80,8 +81,11 @@ function getPhases(
 	}
 
 	function kitbuildingStatus() {
-		if (assignment.preTestFormId && !assignment.preTestCompleted) return "locked";
+		// A submitted attempt stays viewable even if an admin later clears the
+		// student's study group; the group only gates starting/continuing work.
 		if (assignment.status === "submitted") return "completed";
+		if (assignment.preTestFormId && !assignment.preTestCompleted) return "locked";
+		if (!assignment.studyGroup) return "locked";
 		return "active";
 	}
 
@@ -118,7 +122,6 @@ function getPhases(
 	}
 
 	function kitbuildingAction() {
-		if (assignment.preTestFormId && !assignment.preTestCompleted) return null;
 		if (assignment.status === "submitted") {
 			return {
 				label: "View Results",
@@ -129,11 +132,26 @@ function getPhases(
 					}),
 			};
 		}
+		if (assignment.preTestFormId && !assignment.preTestCompleted) return null;
+		if (!assignment.studyGroup) return null;
 		return {
 			label: assignment.status === "draft" ? "Continue Building" : "Start Building",
 			fn: () =>
 				navigate({ to: "/dashboard/learner-map/$assignmentId", params: { assignmentId } }),
 		};
+	}
+
+	function kitbuildingDescription() {
+		if (assignment.status !== "submitted" && !assignment.studyGroup) {
+			return "Kelompok belajarmu belum diatur. Minta guru atau admin mengatur kelompok belajar akunmu untuk membuka Kitbuilding.";
+		}
+		if (assignment.studyGroup === "control") {
+			return "Write a summary of the reading material in your own words";
+		}
+		if (assignment.studyGroup === "experiment") {
+			return "Build your concept map by arranging and connecting the provided concepts";
+		}
+		return "Completed activity";
 	}
 
 	function postTestAction() {
@@ -182,7 +200,7 @@ function getPhases(
 		{
 			id: "kitbuilding",
 			label: "Kitbuilding",
-			description: "Build your concept map by arranging and connecting the provided concepts",
+			description: kitbuildingDescription(),
 			icon: MapIcon,
 			status: kitbuildingStatus(),
 			action: kitbuildingAction(),
@@ -190,7 +208,10 @@ function getPhases(
 		{
 			id: "post-test",
 			label: "Post-Test",
-			description: "Knowledge assessment after completing the activity",
+			description:
+				assignment.status !== "submitted"
+					? "Knowledge assessment after completing the activity. Complete and submit your work to unlock this."
+					: "Knowledge assessment after completing the activity",
 			icon: FileTextIcon,
 			status: postTestStatus(),
 			action: postTestAction(),

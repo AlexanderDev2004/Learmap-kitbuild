@@ -14,6 +14,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import {
 	Table,
 	TableBody,
 	TableCell,
@@ -53,6 +60,15 @@ export function WhitelistPanel() {
 		},
 	});
 
+	const updateGroupMutation = useRpcMutation(WhitelistRpc.updateStudyGroup(), {
+		operation: "update whitelist study group",
+		showSuccess: true,
+		successMessage: "Study group updated",
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: WhitelistRpc.whitelist() });
+		},
+	});
+
 	const handleImport = async () => {
 		if (!selectedFile) return;
 		const csvText = await selectedFile.text();
@@ -87,7 +103,8 @@ export function WhitelistPanel() {
 				<p className="text-sm text-muted-foreground">
 					Import CSV. Columns: Student ID, Name, Cohort, Group (optional: experiment /
 					control — leave empty to assign later). The template uses ";" separators for
-					Indonesian Excel; imports accept both ";" and ",".
+					Indonesian Excel; imports accept both ";" and ",". A student's group is copied
+					at signup; without a group the student cannot open Kitbuilding.
 				</p>
 				<div className="grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-start">
 					<div className="space-y-1.5">
@@ -151,19 +168,28 @@ export function WhitelistPanel() {
 								<TableCell>{entry.name}</TableCell>
 								<TableCell>{entry.cohortName ?? "—"}</TableCell>
 								<TableCell>
-									{entry.studyGroup === null ? (
-										<span className="text-muted-foreground">—</span>
-									) : (
-										<Badge
-											variant={
-												entry.studyGroup === "experiment"
-													? "default"
-													: "outline"
-											}
-										>
-											{entry.studyGroup}
-										</Badge>
-									)}
+									<Select
+										value={entry.studyGroup ?? "unassigned"}
+										disabled={updateGroupMutation.isPending}
+										onValueChange={(value) =>
+											updateGroupMutation.mutate({
+												id: entry.id,
+												studyGroup:
+													value === "unassigned"
+														? null
+														: (value as "experiment" | "control"),
+											})
+										}
+									>
+										<SelectTrigger size="sm" className="w-[140px]">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="experiment">Experiment</SelectItem>
+											<SelectItem value="control">Control</SelectItem>
+											<SelectItem value="unassigned">Unassigned</SelectItem>
+										</SelectContent>
+									</Select>
 								</TableCell>
 								<TableCell>
 									<Badge variant="secondary">Pending</Badge>

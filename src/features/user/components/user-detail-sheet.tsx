@@ -87,7 +87,7 @@ export function UserDetailSheet({
 				studentId: user.studentId ?? "",
 				age: user.age ?? undefined,
 				motivation: user.motivation ?? undefined,
-				studyGroup: user.studyGroup ?? "experiment",
+				studyGroup: user.studyGroup ?? undefined,
 			});
 		}
 		setBanReason("");
@@ -227,11 +227,14 @@ export function UserDetailSheet({
 							<div className="grid gap-2">
 								<Label htmlFor="studyGroup">Study Group</Label>
 								<Select
-									value={formData.studyGroup ?? "experiment"}
+									value={formData.studyGroup ?? "unassigned"}
 									onValueChange={(group) =>
 										setFormData((prev) => ({
 											...prev,
-											studyGroup: group as UpdateUserInput["studyGroup"],
+											studyGroup:
+												group === "unassigned"
+													? null
+													: (group as "experiment" | "control"),
 										}))
 									}
 								>
@@ -241,6 +244,7 @@ export function UserDetailSheet({
 									<SelectContent>
 										<SelectItem value="experiment">Experiment</SelectItem>
 										<SelectItem value="control">Control</SelectItem>
+										<SelectItem value="unassigned">Unassigned</SelectItem>
 									</SelectContent>
 								</Select>
 							</div>

@@ -7,6 +7,7 @@ import { Guard } from "@/features/auth/components/Guard";
 import {
 	PreTestRequiredNotice,
 	SegmentConfigChooser,
+	StudyGroupRequiredNotice,
 } from "@/features/learner-map/components/learner-map-gate";
 import { useRpcQuery } from "@/hooks/use-rpc-query";
 import { LearnerMapRpc } from "@/server/rpc/learner-map";
@@ -69,6 +70,9 @@ function LearnerMapPage() {
 				preTestFormId={data.assignment.preTestFormId}
 			/>
 		);
+	}
+	if (data && !data.studyGroup) {
+		return <StudyGroupRequiredNotice assignmentId={assignmentId} />;
 	}
 	if (data?.segmentation.status === "choice-required") {
 		return (
