@@ -223,3 +223,35 @@ Then build and deploy the Worker. The column is additive and backward
 compatible; there is no contract phase. Run the migration before deploying the
 Worker that writes `completed_treatment_scores`; otherwise submitting a map
 fails with a server error.
+
+## Follow-up 0020: per-attempt segment activity
+
+Keeping one segment-activity row per attempt adds `segment_activity.attempt`
+(`integer DEFAULT 1 NOT NULL`, migration 0020) and replaces the unique index
+`segment_activity_assignment_user_segment_unique` with
+`segment_activity_assignment_user_segment_attempt_unique` over
+`(assignment_id, user_id, segment_id, attempt)`.
+
+Use the dedicated script rather than `drizzle-kit migrate` / `push`, because
+production predates Drizzle's migration history. It also works after
+`segmentation-migration.ts contract --apply` has dropped `map_segments.type`
+(which makes that older script stop at its schema assertion):
+
+```bash
+# 1. Read-only: check the column, indexes, and activity row counts.
+vpx tsx --env-file=.env.prod scripts/prod/segment-attempt-migration.ts audit
+
+# 2. Full logical backup before changing the schema.
+vpx tsx --env-file=.env.prod scripts/prod/segmentation-migration.ts backup
+
+# 3. Add the column and swap the unique index. Dry run without --apply.
+vpx tsx --env-file=.env.prod scripts/prod/segment-attempt-migration.ts expand --apply
+
+# 4. Assert the column is NOT NULL, the old index is gone, and the new one exists.
+vpx tsx --env-file=.env.prod scripts/prod/segment-attempt-migration.ts verify
+```
+
+Run it before deploying a Worker that writes `attempt` (submitting or logging
+segment time, and the analytics export); otherwise those requests fail with
+`no such column: attempt`. The old Worker keeps working on the new index because
+existing rows all default to attempt 1. There is no contract phase.
