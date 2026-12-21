@@ -12,6 +12,7 @@ export const FORM_TYPES = [
 	"post_test",
 	"delayed_test",
 	"registration",
+	"tam",
 	"questionnaire",
 ] as const;
 
@@ -78,6 +79,7 @@ export type AssignmentFormRow = {
 	preTestFormId: string | null;
 	postTestFormId: string | null;
 	delayedPostTestFormId: string | null;
+	tamFormId: string | null;
 };
 
 export type FormAccessScope = {
@@ -141,6 +143,7 @@ export const resolveFormAccessScope = Effect.fn("resolveFormAccessScope")(functi
 			preTestFormId: assignments.preTestFormId,
 			postTestFormId: assignments.postTestFormId,
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
+			tamFormId: assignments.tamFormId,
 		})
 		.from(assignments)
 		.where(
@@ -149,6 +152,8 @@ export const resolveFormAccessScope = Effect.fn("resolveFormAccessScope")(functi
 					eq(assignments.preTestFormId, formId),
 					eq(assignments.postTestFormId, formId),
 					eq(assignments.delayedPostTestFormId, formId),
+					eq(assignments.tamFormId, formId),
+					eq(assignments.questionnaireFormId, formId),
 				),
 				isNull(assignments.deletedAt),
 			),
@@ -492,6 +497,10 @@ export const ResponseUserSchema = Schema.Struct({
 	id: Schema.String,
 	name: Schema.NullOr(Schema.String),
 	email: Schema.String,
+	studentId: Schema.NullOr(Schema.String),
+	studyGroup: Schema.NullOr(
+		Schema.Union(Schema.Literal("experiment"), Schema.Literal("control")),
+	),
 });
 
 export const FormResponseOutputSchema = Schema.Struct({
@@ -502,6 +511,8 @@ export const FormResponseOutputSchema = Schema.Struct({
 	submittedAt: Schema.NullOr(Schema.Number),
 	timeSpentSeconds: Schema.NullOr(Schema.Number),
 	score: Schema.NullOr(Schema.Number),
+	correctCount: Schema.Number,
+	totalScoredQuestions: Schema.Number,
 	user: ResponseUserSchema,
 });
 
@@ -539,7 +550,8 @@ export const FORM_TYPE_PRIORITY: Record<FormType, number> = {
 	pre_test: 0,
 	post_test: 1,
 	questionnaire: 2,
-	delayed_test: 3,
+	tam: 3,
+	delayed_test: 4,
 };
 
 export function sortFormsByPriority(

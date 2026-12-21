@@ -22,7 +22,7 @@ type StudentForm = {
 	id: string;
 	title: string;
 	description: string | null;
-	type: "pre_test" | "post_test" | "delayed_test" | "registration" | "questionnaire";
+	type: "pre_test" | "post_test" | "delayed_test" | "registration" | "tam" | "questionnaire";
 	audience: "all" | "experiment" | "control";
 	unlockStatus: "available" | "completed";
 	isUnlocked: boolean;
@@ -43,7 +43,7 @@ function FormsStudentPage() {
 		FormRpc.getStudentForms(),
 	);
 
-	const forms = rawForms.filter((f) => f.type !== "tam") as StudentForm[];
+	const forms = rawForms as StudentForm[];
 
 	const compareTitles = (a: StudentForm, b: StudentForm) => a.title.localeCompare(b.title);
 

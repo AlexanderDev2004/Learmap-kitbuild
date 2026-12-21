@@ -242,6 +242,9 @@ export const segmentActivity = sqliteTable(
 		segmentId: text("segment_id")
 			.notNull()
 			.references(() => mapSegments.id, { onDelete: "cascade" }),
+		// Attempt this stay belongs to, so repeating a configuration keeps each
+		// attempt's segment time separate in thesis exports.
+		attempt: integer("attempt").notNull().default(1),
 		visits: integer("visits").notNull().default(0),
 		totalMs: integer("total_ms").notNull().default(0),
 		firstViewedAt: integer("first_viewed_at", { mode: "timestamp_ms" }).notNull(),
@@ -249,10 +252,11 @@ export const segmentActivity = sqliteTable(
 		...timestamps,
 	},
 	(table) => [
-		unique("segment_activity_assignment_user_segment_unique").on(
+		unique("segment_activity_assignment_user_segment_attempt_unique").on(
 			table.assignmentId,
 			table.userId,
 			table.segmentId,
+			table.attempt,
 		),
 		index("segment_activity_assignmentId_idx").on(table.assignmentId),
 	],

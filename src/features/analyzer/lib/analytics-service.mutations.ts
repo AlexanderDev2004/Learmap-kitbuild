@@ -1,7 +1,11 @@
 import { Effect, Schema } from "effect";
 import Papa from "papaparse";
 
-import { ExportAnalyticsDataInput, ExportResultSchema } from "./analytics-service.shared";
+import {
+	conditionForStudyGroup,
+	ExportAnalyticsDataInput,
+	ExportResultSchema,
+} from "./analytics-service.shared";
 
 export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 	input: ExportAnalyticsDataInput,
@@ -9,43 +13,54 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 	const timestamp = new Date().toISOString().replace(/[:.]/g, "").substring(0, 15);
 
 	if (input.format === "csv") {
-		const csvData = [
-			[
-				"UserID",
-				"UserEmail",
-				"UserName",
-				"AssignmentTitle",
-				"StudyGroup",
-				"Condition",
-				"LearnerMapID",
-				"Status",
-				"Attempt",
-				"Score",
-				"Correct",
-				"Missing",
-				"Excessive",
-				"TotalGoalPropositions",
-				"SubmittedAt",
-				"MapBuildDurationSeconds",
-				"PreTestRaw",
-				"PreTestTotal",
-				"PreTestScore",
-				"PreTestDurationSeconds",
-				"PostTestRaw",
-				"PostTestTotal",
-				"PostTestScore",
-				"PostTestDurationSeconds",
-				"SegmentConfigID",
-				"SegmentConfigName",
-				"ConfigSelection",
-				"SegmentsVisited",
-				"SegmentTimeSeconds",
-			],
+		const csvHeader = [
+			"UserID",
+			"UserEmail",
+			"UserName",
+			"StudentID",
+			"AssignmentTitle",
+			"StudyGroup",
+			"Condition",
+			"LearnerMapID",
+			"Status",
+			"Attempt",
+			"Score",
+			"Correct",
+			"Missing",
+			"Excessive",
+			"TotalGoalPropositions",
+			"SubmittedAt",
+			"ConfigChosenAt",
+			"MapBuildDurationSeconds",
+			"PreTestRaw",
+			"PreTestTotal",
+			"PreTestScore",
+			"PreTestDurationSeconds",
+			"PostTestRaw",
+			"PostTestTotal",
+			"PostTestScore",
+			"PostTestDurationSeconds",
+			"DelayedPostTestRaw",
+			"DelayedPostTestTotal",
+			"DelayedPostTestScore",
+			"DelayedPostTestDurationSeconds",
+			"QuestionnaireMean",
+			"QuestionnaireLikertCount",
+			"TAMMean",
+			"TAMPuMean",
+			"TAMPeouMean",
+			"SegmentConfigID",
+			"SegmentConfigName",
+			"ConfigSelection",
+			"SegmentsVisited",
+			"SegmentTimeSeconds",
 		];
+		const csvData = [csvHeader];
 
-		// One row per student per assignment: study group, condition, map
-		// diagnosis, and pre/post test results — the thesis measured variables —
-		// so the file can be analyzed directly in Excel/R/SPSS.
+		// One row per attempt: study group, condition, configuration, map
+		// diagnosis, and form results travel together so the file can be
+		// analyzed directly in Excel/R/SPSS. Targeted students who never
+		// started still get one placeholder row.
 		const value = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 		const analytics = input.analytics as {
 			assignment: { title: string };
@@ -58,6 +73,7 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.userId),
 				value(learner.userEmail),
 				value(learner.userName),
+				value(learner.studentId),
 				value(analytics.assignment.title),
 				value(learner.studyGroup),
 				value(learner.condition),
@@ -70,6 +86,9 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.excessive),
 				value(learner.totalGoalPropositions),
 				learner.submittedAt ? new Date(learner.submittedAt as number).toISOString() : "",
+				learner.configChosenAt
+					? new Date(learner.configChosenAt as number).toISOString()
+					: "",
 				value(learner.mapBuildDurationSeconds),
 				value(learner.preTestRaw),
 				value(learner.preTestTotal),
@@ -79,6 +98,15 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.postTestTotal),
 				value(learner.postTestScore),
 				value(learner.postTestDurationSeconds),
+				value(learner.delayedPostTestRaw),
+				value(learner.delayedPostTestTotal),
+				value(learner.delayedPostTestScore),
+				value(learner.delayedPostTestDurationSeconds),
+				value(learner.questionnaireMean),
+				value(learner.questionnaireLikertCount),
+				value(learner.tamMean),
+				value(learner.tamPuMean),
+				value(learner.tamPeouMean),
 				value(learner.segmentConfigId),
 				value(
 					learner.segmentConfigName ??
@@ -91,36 +119,18 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 		}
 
 		for (const learner of analytics.notStartedLearners ?? []) {
+			const studyGroup = value(learner.studyGroup);
 			csvData.push([
 				value(learner.userId),
 				value(learner.userEmail),
 				value(learner.userName),
+				value(learner.studentId),
 				value(analytics.assignment.title),
-				value(learner.studyGroup),
-				"",
+				studyGroup,
+				conditionForStudyGroup(studyGroup),
 				"",
 				"not_started",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
+				...Array.from({ length: csvHeader.length - 9 }, () => ""),
 			]);
 		}
 

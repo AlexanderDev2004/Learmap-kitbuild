@@ -6,12 +6,14 @@ import {
 	latestDiagnosisByLearnerMap,
 	scoreToPercent,
 	summarizeLearnersByConfiguration,
+	summarizeLikertAnswers,
 } from "./analytics-service.shared";
 
 const learner = (overrides: Partial<LearnerAnalytics>): LearnerAnalytics => ({
 	userId: "u1",
 	userName: "Alice",
 	userEmail: "alice@kitbuild.mail",
+	studentId: null,
 	learnerMapId: "lm-1",
 	status: "submitted",
 	score: 80,
@@ -30,9 +32,19 @@ const learner = (overrides: Partial<LearnerAnalytics>): LearnerAnalytics => ({
 	postTestTotal: null,
 	postTestScore: null,
 	postTestDurationSeconds: null,
+	delayedPostTestRaw: null,
+	delayedPostTestTotal: null,
+	delayedPostTestScore: null,
+	delayedPostTestDurationSeconds: null,
+	questionnaireMean: null,
+	questionnaireLikertCount: null,
+	tamMean: null,
+	tamPuMean: null,
+	tamPeouMean: null,
 	segmentConfigId: null,
 	segmentConfigName: null,
 	configSelection: null,
+	configChosenAt: null,
 	segmentsVisited: 0,
 	segmentTimeSeconds: null,
 	...overrides,
@@ -152,6 +164,37 @@ describe("summarizeLearnersByConfiguration", () => {
 			}),
 		]);
 		expect(rows[0]?.avgScore).toBe(80);
+	});
+});
+
+describe("summarizeLikertAnswers", () => {
+	it("averages answered Likert items and skips blanks", () => {
+		expect(summarizeLikertAnswers(["q1", "q2", "q3"], { q1: "4", q2: "5", q3: "" })).toEqual({
+			mean: 4.5,
+			puMean: null,
+			peouMean: null,
+			count: 2,
+		});
+	});
+
+	it("splits ordered TAM items into PU then PEoU", () => {
+		expect(
+			summarizeLikertAnswers(
+				["pu1", "pu2", "peou1", "peou2"],
+				{ pu1: "5", pu2: "4", peou1: "3", peou2: "2" },
+				{ splitConstructs: true },
+			),
+		).toEqual({ mean: 3.5, puMean: 4.5, peouMean: 2.5, count: 4 });
+	});
+
+	it("keeps the item position when a middle answer is blank", () => {
+		expect(
+			summarizeLikertAnswers(
+				["pu1", "pu2", "peou1", "peou2"],
+				{ pu1: "5", peou1: "1", peou2: "3" },
+				{ splitConstructs: true },
+			),
+		).toEqual({ mean: 3, puMean: 5, peouMean: 2, count: 3 });
 	});
 });
 

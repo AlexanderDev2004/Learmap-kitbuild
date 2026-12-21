@@ -47,6 +47,8 @@ type AssignmentData = {
 	postTestCompleted: boolean;
 	questionnaireFormId: string | null;
 	questionnaireCompleted: boolean;
+	tamFormId: string | null;
+	tamCompleted: boolean;
 	status: string;
 };
 
@@ -95,6 +97,12 @@ function getPhases(
 		// published questionnaire yet, and it never blocks completion.
 		if (!assignment.questionnaireFormId) return "skipped";
 		if (assignment.questionnaireCompleted) return "completed";
+		return "active";
+	}
+
+	function tamStatus() {
+		if (!assignment.tamFormId) return "skipped";
+		if (assignment.tamCompleted) return "completed";
 		return "active";
 	}
 
@@ -151,6 +159,17 @@ function getPhases(
 		);
 	}
 
+	function tamAction() {
+		if (!assignment.tamFormId) return null;
+		return makeFormAction(
+			assignment.tamFormId,
+			assignment.tamCompleted,
+			"Fill TAM Survey",
+			backToFlow,
+			navigate,
+		);
+	}
+
 	return [
 		{
 			id: "pre-test",
@@ -183,6 +202,14 @@ function getPhases(
 			icon: ClipboardListIcon,
 			status: questionnaireStatus(),
 			action: questionnaireAction(),
+		},
+		{
+			id: "tam",
+			label: "TAM Survey",
+			description: "Technology Acceptance Model survey about using Kit-Build",
+			icon: ClipboardListIcon,
+			status: tamStatus(),
+			action: tamAction(),
 		},
 	];
 }

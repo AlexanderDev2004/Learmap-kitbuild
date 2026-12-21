@@ -12,6 +12,7 @@ const mockAnalytics = {
 			userId: "u1",
 			userName: "Alice",
 			userEmail: "alice@kitbuild.mail",
+			studentId: "STD-001",
 			learnerMapId: "lm-1",
 			studyGroup: "experiment" as const,
 			condition: "concept_map" as const,
@@ -32,9 +33,19 @@ const mockAnalytics = {
 			postTestTotal: 5,
 			postTestScore: 100,
 			postTestDurationSeconds: 90,
+			delayedPostTestRaw: 4,
+			delayedPostTestTotal: 5,
+			delayedPostTestScore: 80,
+			delayedPostTestDurationSeconds: 75,
+			questionnaireMean: 4.2,
+			questionnaireLikertCount: 7,
+			tamMean: 4,
+			tamPuMean: 4.5,
+			tamPeouMean: 3.5,
 			segmentConfigId: "cfg-paragraph",
 			segmentConfigName: "Segmentasi Paragraf",
 			configSelection: "chosen" as const,
+			configChosenAt: Date.now(),
 			segmentsVisited: 4,
 			segmentTimeSeconds: 300,
 		},
@@ -65,6 +76,7 @@ const mockAnalytics = {
 			segmentConfigId: null,
 			segmentConfigName: null,
 			configSelection: null,
+			configChosenAt: null,
 			segmentsVisited: 0,
 			segmentTimeSeconds: null,
 		},
@@ -116,6 +128,12 @@ describe("exportAnalyticsData", () => {
 		// Header row: UserID first, segment-usage columns last (Papa uses CRLF).
 		const header = result.data.split(/\r?\n/)[0];
 		expect(header.startsWith("UserID,UserEmail,UserName")).toBe(true);
+		expect(header).toContain("StudentID");
+		expect(header).toContain("SubmittedAt");
+		expect(header).toContain("ConfigChosenAt");
+		expect(header).toContain("DelayedPostTestScore");
+		expect(header).toContain("TAMPuMean");
+		expect(header).toContain("TAMPeouMean");
 		expect(
 			header.endsWith(
 				"SegmentConfigID,SegmentConfigName,ConfigSelection,SegmentsVisited,SegmentTimeSeconds",
@@ -130,7 +148,8 @@ describe("exportAnalyticsData", () => {
 		const width = rows[0]?.length ?? 0;
 		expect(rows.every((row) => row.length === width)).toBe(true);
 		const carol = rows.find((row) => row[0] === "u3");
-		expect(carol?.[7]).toBe("not_started");
+		expect(carol?.[6]).toBe("concept_map");
+		expect(carol?.[8]).toBe("not_started");
 	});
 
 	it("should export as JSON with all sections", () => {

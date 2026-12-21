@@ -118,6 +118,7 @@ export const createAssignment = Effect.fn("createAssignment")(function* (
 		postTestFormId: data.postTestFormId,
 		delayedPostTestFormId: data.delayedPostTestFormId,
 		questionnaireFormId: data.questionnaireFormId ?? null,
+		tamFormId: data.tamFormId ?? null,
 		delayedPostTestDelayDays: data.delayedPostTestDelayDays,
 		allowedConfigIds: configIds,
 		configPolicy,
@@ -245,6 +246,7 @@ export const updateAssignmentForms = Effect.fn("updateAssignmentForms")(function
 		input.postTestFormId,
 		input.delayedPostTestFormId,
 		input.questionnaireFormId,
+		input.tamFormId,
 	].filter((id): id is string => typeof id === "string" && id.length > 0);
 
 	if (formIds.length > 0) {
@@ -266,6 +268,7 @@ export const updateAssignmentForms = Effect.fn("updateAssignmentForms")(function
 			postTestFormId: input.postTestFormId ?? null,
 			delayedPostTestFormId: input.delayedPostTestFormId ?? null,
 			questionnaireFormId: input.questionnaireFormId ?? null,
+			tamFormId: input.tamFormId ?? null,
 			delayedPostTestDelayDays: input.delayedPostTestDelayDays ?? null,
 		})
 		.where(and(eq(assignments.id, input.id), isNull(assignments.deletedAt)));

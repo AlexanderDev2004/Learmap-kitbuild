@@ -30,6 +30,7 @@ type EditFormsDialogProps = {
 	currentPostTestFormId: string | null;
 	currentDelayedPostTestFormId: string | null;
 	currentQuestionnaireFormId: string | null;
+	currentTamFormId: string | null;
 	currentDelayedPostTestDelayDays: number | null;
 	onSaved: () => void;
 };
@@ -38,7 +39,8 @@ type FormSlotKey =
 	| "preTestFormId"
 	| "postTestFormId"
 	| "delayedPostTestFormId"
-	| "questionnaireFormId";
+	| "questionnaireFormId"
+	| "tamFormId";
 
 type FormSlot = {
 	key: FormSlotKey;
@@ -68,6 +70,11 @@ const FORM_SLOTS: FormSlot[] = [
 		description:
 			"Perception questionnaire attached to this assignment; students fill it from My Forms",
 	},
+	{
+		key: "tamFormId",
+		label: "TAM Survey",
+		description: "Technology Acceptance Model survey taken after the post-test",
+	},
 ];
 
 export function EditFormsDialog({
@@ -78,6 +85,7 @@ export function EditFormsDialog({
 	currentPostTestFormId,
 	currentDelayedPostTestFormId,
 	currentQuestionnaireFormId,
+	currentTamFormId,
 	currentDelayedPostTestDelayDays,
 	onSaved,
 }: EditFormsDialogProps) {
@@ -89,6 +97,7 @@ export function EditFormsDialog({
 		postTestFormId: currentPostTestFormId ?? undefined,
 		delayedPostTestFormId: currentDelayedPostTestFormId ?? undefined,
 		questionnaireFormId: currentQuestionnaireFormId ?? undefined,
+		tamFormId: currentTamFormId ?? undefined,
 	});
 	const [delayDays, setDelayDays] = useState(
 		currentDelayedPostTestDelayDays != null ? String(currentDelayedPostTestDelayDays) : "",
@@ -101,6 +110,7 @@ export function EditFormsDialog({
 				postTestFormId: currentPostTestFormId ?? undefined,
 				delayedPostTestFormId: currentDelayedPostTestFormId ?? undefined,
 				questionnaireFormId: currentQuestionnaireFormId ?? undefined,
+				tamFormId: currentTamFormId ?? undefined,
 			});
 			setDelayDays(
 				currentDelayedPostTestDelayDays != null
@@ -114,6 +124,7 @@ export function EditFormsDialog({
 		currentPostTestFormId,
 		currentDelayedPostTestFormId,
 		currentQuestionnaireFormId,
+		currentTamFormId,
 		currentDelayedPostTestDelayDays,
 	]);
 
@@ -149,6 +160,7 @@ export function EditFormsDialog({
 			postTestFormId: selectedForms.postTestFormId,
 			delayedPostTestFormId: selectedForms.delayedPostTestFormId,
 			questionnaireFormId: selectedForms.questionnaireFormId,
+			tamFormId: selectedForms.tamFormId,
 			delayedPostTestDelayDays: validDelayDays,
 		});
 	};

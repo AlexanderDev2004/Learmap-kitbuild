@@ -114,6 +114,7 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 				isNull(learnerMaps.deletedAt),
 			),
 		)
+		.orderBy(desc(learnerMaps.attempt))
 		.limit(1);
 
 	const existing = existingRows[0];
@@ -392,6 +393,7 @@ export const submitLearnerMap = Effect.fn("submitLearnerMap")(function* (
 				isNull(learnerMaps.deletedAt),
 			),
 		)
+		.orderBy(desc(learnerMaps.attempt))
 		.limit(1);
 
 	const learnerMap = learnerMapRows[0];
@@ -506,6 +508,7 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 				isNull(learnerMaps.deletedAt),
 			),
 		)
+		.orderBy(desc(learnerMaps.attempt))
 		.limit(1);
 
 	const existing = existingRows[0];
@@ -581,34 +584,26 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 		}
 	}
 
-	yield* db
-		.update(learnerMaps)
-		.set({
-			status: "draft",
-			attempt: existing.attempt + 1,
-			submittedAt: null,
-			// A new attempt starts from the bare kit and picks its own treatment;
-			// the previous map, choice, and diagnosis must not carry over, while
-			// completedTreatmentCounts/Scores remember what the learner did.
-			nodes: null,
-			edges: null,
-			controlText: null,
-			firstInteractionAt: null,
-			...selectionValues,
-		})
-		.where(and(eq(learnerMaps.id, existing.id), eq(learnerMaps.status, "submitted")));
-
-	const afterRow = yield* db
-		.select({ status: learnerMaps.status })
-		.from(learnerMaps)
-		.where(and(eq(learnerMaps.id, existing.id), isNull(learnerMaps.deletedAt)))
-		.limit(1);
-
-	if (afterRow[0]?.status !== "draft") {
-		return yield* new PreviousAttemptNotSubmittedError({ learnerMapId: existing.id });
-	}
-
-	yield* db.delete(diagnoses).where(eq(diagnoses.learnerMapId, existing.id));
+	// Each attempt keeps its own row so earlier submissions (map, diagnosis,
+	// score, treatment) remain in Static Analyzer and thesis exports. The new
+	// draft carries the completed-treatment summaries forward so the chooser
+	// and result page still know what the learner already did.
+	yield* db.insert(learnerMaps).values({
+		id: randomString(),
+		assignmentId: input.assignmentId,
+		goalMapId: existing.goalMapId,
+		kitId: existing.kitId,
+		userId,
+		nodes: null,
+		edges: null,
+		controlText: null,
+		firstInteractionAt: null,
+		status: "draft",
+		attempt: existing.attempt + 1,
+		...selectionValues,
+		completedTreatmentCounts: existing.completedTreatmentCounts ?? {},
+		completedTreatmentScores: existing.completedTreatmentScores ?? {},
+	});
 
 	return true;
 });
@@ -649,6 +644,7 @@ export const submitControlText = Effect.fn("submitControlText")(function* (
 				isNull(learnerMaps.deletedAt),
 			),
 		)
+		.orderBy(desc(learnerMaps.attempt))
 		.limit(1);
 
 	const existing = existingRows[0];
@@ -703,7 +699,8 @@ const MAX_SEGMENT_STAY_MS = 15 * 60 * 1000;
 /**
  * Log that the learner worked a segment: bump its visit count and add the time
  * spent since the previous segment switch. Rows are per assignment + learner +
- * segment, so they exist before the first draft save and survive attempts.
+ * segment + attempt, so each attempt keeps its own compliance and timing data
+ * even when a learner repeats the same configuration.
  */
 export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function* (
 	userId: string,
@@ -741,6 +738,22 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 		return yield* new SegmentNotFoundError({ segmentId: data.segmentId });
 	}
 
+	// The latest learner map is the attempt currently open. Falling back to 1
+	// covers stays logged before the first draft row exists.
+	const latestAttemptRows = yield* db
+		.select({ attempt: learnerMaps.attempt })
+		.from(learnerMaps)
+		.where(
+			and(
+				eq(learnerMaps.assignmentId, data.assignmentId),
+				eq(learnerMaps.userId, userId),
+				isNull(learnerMaps.deletedAt),
+			),
+		)
+		.orderBy(desc(learnerMaps.attempt))
+		.limit(1);
+	const attempt = latestAttemptRows[0]?.attempt ?? 1;
+
 	const durationMs = Math.min(Math.max(0, Math.round(data.durationMs)), MAX_SEGMENT_STAY_MS);
 	const now = new Date();
 
@@ -751,6 +764,7 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 			assignmentId: data.assignmentId,
 			userId,
 			segmentId: data.segmentId,
+			attempt,
 			visits: 1,
 			totalMs: durationMs,
 			firstViewedAt: now,
@@ -761,6 +775,7 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 				segmentActivity.assignmentId,
 				segmentActivity.userId,
 				segmentActivity.segmentId,
+				segmentActivity.attempt,
 			],
 			set: {
 				visits: sql`${segmentActivity.visits} + 1`,

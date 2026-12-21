@@ -12,7 +12,13 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 
-export type FormType = "pre_test" | "post_test" | "delayed_test" | "registration" | "questionnaire";
+export type FormType =
+	| "pre_test"
+	| "post_test"
+	| "delayed_test"
+	| "registration"
+	| "tam"
+	| "questionnaire";
 export type FormAudience = "all" | "experiment" | "control";
 export type FormStatus = "draft" | "published";
 
@@ -36,7 +42,7 @@ const formTypeLabels: Record<FormType, string> = {
 	post_test: "Post-Test",
 	delayed_test: "Delayed-Test",
 	registration: "Registration",
-
+	tam: "TAM Survey",
 	questionnaire: "Questionnaire",
 };
 
@@ -47,7 +53,7 @@ const formTypeDescriptions: Record<FormType, string> = {
 	post_test: "Assessment after assignment completion",
 	delayed_test: "Assessment of memory retention (typically 1 week later)",
 	registration: "Initial user registration form",
-
+	tam: "Technology Acceptance Model survey (Likert scale)",
 	questionnaire: "General questionnaire visible to all students",
 };
 
@@ -81,7 +87,8 @@ export function FormMetadataEditor({
 		onChange({
 			...metadata,
 			type: nextType,
-			audience: nextType === "questionnaire" ? metadata.audience : "all",
+			audience:
+				nextType === "questionnaire" || nextType === "tam" ? metadata.audience : "all",
 		});
 	};
 
@@ -155,7 +162,9 @@ export function FormMetadataEditor({
 				<Select
 					value={metadata.audience}
 					onValueChange={handleAudienceChange}
-					disabled={disabled || metadata.type !== "questionnaire"}
+					disabled={
+						disabled || (metadata.type !== "questionnaire" && metadata.type !== "tam")
+					}
 				>
 					<SelectTrigger
 						id="form-audience"
@@ -179,7 +188,7 @@ export function FormMetadataEditor({
 						))}
 					</SelectContent>
 				</Select>
-				{metadata.type !== "questionnaire" && (
+				{metadata.type !== "questionnaire" && metadata.type !== "tam" && (
 					<p className="text-xs text-muted-foreground">
 						Tests are visible to all students.
 					</p>

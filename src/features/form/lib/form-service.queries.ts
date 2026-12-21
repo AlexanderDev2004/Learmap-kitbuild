@@ -457,7 +457,7 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 	}
 
 	const page = Math.max(1, input.page ?? 1);
-	const limit = Math.min(100, Math.max(1, input.limit ?? 20));
+	const limit = Math.min(10000, Math.max(1, input.limit ?? 20));
 	const offset = (page - 1) * limit;
 
 	const [responseRows, countResult] = yield* Effect.all([
@@ -468,6 +468,8 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 					id: users.id,
 					name: users.name,
 					email: users.email,
+					studentId: users.studentId,
+					studyGroup: users.studyGroup,
 				},
 			})
 			.from(formResponses)
@@ -512,6 +514,8 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 					submittedAt: row.response.submittedAt,
 					timeSpentSeconds: row.response.timeSpentSeconds,
 					score,
+					correctCount,
+					totalScoredQuestions: scoredQuestionCount,
 					user: row.user,
 				};
 			}),
@@ -567,6 +571,7 @@ export const getStudentForms = Effect.fn("getStudentForms")(function* (userId: s
 						preTestFormId: assignments.preTestFormId,
 						postTestFormId: assignments.postTestFormId,
 						delayedPostTestFormId: assignments.delayedPostTestFormId,
+						tamFormId: assignments.tamFormId,
 					})
 					.from(assignments)
 					.where(
@@ -586,6 +591,7 @@ export const getStudentForms = Effect.fn("getStudentForms")(function* (userId: s
 				assignment.preTestFormId,
 				assignment.postTestFormId,
 				assignment.delayedPostTestFormId,
+				assignment.tamFormId,
 			])
 			.filter((formId): formId is string => formId !== null),
 	);
@@ -597,7 +603,10 @@ export const getStudentForms = Effect.fn("getStudentForms")(function* (userId: s
 
 	const applicableForms = publishedForms.filter((form) => {
 		const isAssignmentScopedForm =
-			form.type === "pre_test" || form.type === "post_test" || form.type === "delayed_test";
+			form.type === "pre_test" ||
+			form.type === "post_test" ||
+			form.type === "delayed_test" ||
+			form.type === "tam";
 
 		if (isAssignmentScopedForm && !assignmentLinkedFormIds.has(form.id)) {
 			return false;

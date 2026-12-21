@@ -41,6 +41,7 @@ function AssignmentsPage() {
 			postTestFormId: a.postTestFormId,
 			delayedPostTestFormId: a.delayedPostTestFormId,
 			questionnaireFormId: a.questionnaireFormId,
+			tamFormId: a.tamFormId,
 		})) ?? [];
 
 	const handleClick = (assignment: AssignmentListItem) => {

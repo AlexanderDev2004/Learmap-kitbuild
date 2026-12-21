@@ -233,7 +233,7 @@ export function MetricsContent({ assignmentId }: MetricsContentProps) {
 			</div>
 
 			<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-				<StatCard title="Concept Map Learners" value={metrics.conceptMapStats.total} />
+				<StatCard title="Concept Map Attempts" value={metrics.conceptMapStats.total} />
 				<StatCard
 					title="Submitted"
 					value={metrics.conceptMapStats.submitted}
@@ -280,9 +280,10 @@ export function MetricsContent({ assignmentId }: MetricsContentProps) {
 					<CardTitle className="text-base tracking-tight">
 						Results by Configuration
 					</CardTitle>
+
 					<CardDescription>
-						Concept-map learners only. Each design is reported separately; attempts
-						without a recorded design keep their own row.
+						Concept-map attempts only. Each attempt (configuration and repeat) is
+						reported separately; attempts without a recorded design keep their own row.
 					</CardDescription>
 				</CardHeader>
 				<CardContent className="space-y-1">
@@ -304,7 +305,7 @@ export function MetricsContent({ assignmentId }: MetricsContentProps) {
 									</p>
 								</div>
 								<div className="text-muted-foreground flex flex-wrap items-center gap-3 text-xs tabular-nums">
-									<span>{row.learners} learners</span>
+									<span>{row.learners} attempts</span>
 									<span>{row.submitted} submitted</span>
 									<span>
 										{row.avgScore !== null

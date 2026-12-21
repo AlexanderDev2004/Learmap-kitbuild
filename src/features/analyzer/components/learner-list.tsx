@@ -56,7 +56,7 @@ export function LearnerList({
 						<span className="min-w-0">
 							<span className="block truncate text-sm">{learner.userName}</span>
 							<span className="text-muted-foreground block truncate text-[10px]">
-								{configurationLabel(learner)}
+								{configurationLabel(learner)} · Attempt {learner.attempt}
 							</span>
 						</span>
 					</div>

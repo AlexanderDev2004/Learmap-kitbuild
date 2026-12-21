@@ -98,6 +98,7 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 				postTestFormId: ctx.procedure.postTestFormId || undefined,
 				delayedPostTestFormId: ctx.procedure.delayedPostTestFormId || undefined,
 				questionnaireFormId: ctx.procedure.questionnaireFormId || undefined,
+				tamFormId: ctx.procedure.tamFormId || undefined,
 				delayedPostTestDelayDays: ctx.procedure.delayedPostTestDelayDays,
 			},
 			{
@@ -125,6 +126,7 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 	const posttestForms = formsWithDesc.filter((f) => f.type === "post_test");
 	const delayedtestForms = formsWithDesc.filter((f) => f.type === "delayed_test");
 	const questionnaireForms = formsWithDesc.filter((f) => f.type === "questionnaire");
+	const tamForms = formsWithDesc.filter((f) => f.type === "tam");
 
 	return (
 		<form onSubmit={handleSubmit} className="space-y-4">
@@ -398,6 +400,20 @@ export function CreateAssignmentForm({ onSuccess, onCancel }: CreateAssignmentFo
 						}
 						forms={questionnaireForms}
 						placeholder="Select a questionnaire form"
+					/>
+					<FormSelect
+						id="tam"
+						label="TAM Survey"
+						value={ctx.procedure.tamFormId}
+						onChange={(v) =>
+							send({
+								type: "SET_PROCEDURE",
+								field: "tamFormId",
+								value: v,
+							})
+						}
+						forms={tamForms}
+						placeholder="Select a TAM form"
 					/>
 					<div className="space-y-2">
 						<Label htmlFor="delayedPostTestDelayDays">Delayed Test Delay (days)</Label>

@@ -1,7 +1,8 @@
-import { Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Select,
@@ -13,43 +14,28 @@ import {
 import { useRpcQuery } from "@/hooks/use-rpc-query";
 import { AnalyticsRpc } from "@/server/rpc/analytics";
 
+import {
+	buildSheetRows,
+	formatSheetCell,
+	SHEET_COLUMNS,
+	sheetRowsToCsv,
+} from "../lib/sheet-analytics";
+
 interface SheetAnalyticsContentProps {
 	assignmentId?: string;
 }
 
-type CellValue = string | number | null;
-
-const columns = [
-	"Email",
-	"Pre-Test Raw",
-	"Pre-Test Duration (s)",
-	"LearnMap Score (%)",
-	"Post-Test Raw",
-	"Post-Test Duration (s)",
-	"Pre-Test Normalised",
-	"Post-Test Normalised",
-	"Delta",
-	"Average Duration (s)",
-	"Normalisation",
-	"Pre-Engagement",
-	"Post-Engagement",
-	"Effort Consistent",
-	"Room to Improve",
-	"Score Trend",
-	"Notes",
-] as const;
-
-const numericColumns = new Set([
-	"Pre-Test Raw",
-	"Pre-Test Duration (s)",
-	"LearnMap Score (%)",
-	"Post-Test Raw",
-	"Post-Test Duration (s)",
-	"Pre-Test Normalised",
-	"Post-Test Normalised",
-	"Delta",
-	"Average Duration (s)",
-]);
+function downloadCsv(csv: string, assignmentTitle: string) {
+	const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = `${assignmentTitle.replace(/[^a-z0-9]/gi, "_")}_sheet_analytics.csv`;
+	document.body.appendChild(link);
+	link.click();
+	document.body.removeChild(link);
+	URL.revokeObjectURL(url);
+}
 
 export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentProps) {
 	const [selectedAssignmentId, setSelectedAssignmentId] = useState(assignmentId ?? "");
@@ -66,64 +52,13 @@ export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentPro
 
 	const rows = useMemo(() => {
 		if (!data || !("learners" in data)) return null;
-
-		return data.learners.map((learner) => {
-			const preRaw = learner.preTestRaw;
-			const postRaw = learner.postTestRaw;
-			const preDuration = learner.preTestDurationSeconds;
-			const postDuration = learner.postTestDurationSeconds;
-			const preNormalised = preRaw;
-			const postNormalised = postRaw ?? preRaw;
-			const delta =
-				preNormalised !== null && postNormalised !== null
-					? postNormalised - preNormalised
-					: null;
-			const avgDuration =
-				preDuration !== null && postDuration !== null
-					? Math.round((preDuration + postDuration) / 2)
-					: null;
-			const postInvalid = postDuration !== null && postDuration < 60;
-			const normalisation = postInvalid
-				? `Post invalid: dur=${postDuration}s (<60s). Substituted with pre score (${preRaw ?? "—"}).`
-				: "Valid";
-			const preEngagement = engagement(preDuration);
-			const postEngagement = engagement(postDuration);
-			const effortConsistent =
-				preDuration !== null && postDuration !== null && postDuration < preDuration * 0.5
-					? "No (post <50% of pre duration)"
-					: "Yes";
-			const roomToImprove = preRaw !== null && preRaw >= 8 ? "No (pre >= 8/10)" : "Yes";
-			const trend =
-				delta === null
-					? "unknown"
-					: delta > 0
-						? "improved"
-						: delta < 0
-							? "declined"
-							: "same";
-			const notes = makeNotes({ postInvalid, preRaw, delta, effortConsistent });
-
-			return [
-				learner.userEmail,
-				formatRaw(preRaw, learner.preTestTotal),
-				formatDuration(preDuration),
-				formatPercent(learner.score),
-				formatRaw(postRaw, learner.postTestTotal),
-				formatDuration(postDuration),
-				preNormalised,
-				postNormalised,
-				delta,
-				formatDuration(avgDuration),
-				normalisation,
-				preEngagement,
-				postEngagement,
-				effortConsistent,
-				roomToImprove,
-				trend,
-				notes,
-			] satisfies CellValue[];
-		});
+		return buildSheetRows(data);
 	}, [data]);
+
+	const handleExport = () => {
+		if (!data || !("assignment" in data) || !rows) return;
+		downloadCsv(sheetRowsToCsv(rows), data.assignment.title);
+	};
 
 	if (isLoadingAssignments) {
 		return (
@@ -146,18 +81,33 @@ export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentPro
 						: "Numerical analysis overview of assignment metrics"
 				}
 				action={
-					<Select value={effectiveAssignmentId} onValueChange={setSelectedAssignmentId}>
-						<SelectTrigger className="w-64">
-							<SelectValue placeholder="Select assignment…" />
-						</SelectTrigger>
-						<SelectContent>
-							{assignments?.map((a) => (
-								<SelectItem key={a.id} value={a.id}>
-									{a.title}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+					<div className="flex flex-wrap items-center gap-2">
+						<Select
+							value={effectiveAssignmentId}
+							onValueChange={setSelectedAssignmentId}
+						>
+							<SelectTrigger className="w-64">
+								<SelectValue placeholder="Select assignment…" />
+							</SelectTrigger>
+							<SelectContent>
+								{assignments?.map((a) => (
+									<SelectItem key={a.id} value={a.id}>
+										{a.title}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="outline"
+							size="sm"
+							className="h-9 gap-1.5"
+							onClick={handleExport}
+							disabled={!rows}
+						>
+							<Download className="size-4" />
+							Export CSV
+						</Button>
+					</div>
 				}
 			/>
 
@@ -171,7 +121,7 @@ export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentPro
 				<Card className="overflow-hidden border-border/70 py-0">
 					<CardHeader className="border-b bg-muted/30 py-4">
 						<CardTitle className="text-base font-medium">
-							{data.assignment.title} — Numerical analysis overview
+							{data.assignment.title} — Research data sheet
 						</CardTitle>
 					</CardHeader>
 					<CardContent className="p-0">
@@ -179,18 +129,16 @@ export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentPro
 							<table className="border-collapse text-sm">
 								<thead>
 									<tr className="bg-primary text-primary-foreground">
-										{columns.map((column) => (
+										{SHEET_COLUMNS.map((column) => (
 											<th
-												key={column}
+												key={column.key}
 												className={
 													"whitespace-nowrap border-r border-primary-foreground/20 px-3 py-2 " +
-													(numericColumns.has(column)
-														? "text-right"
-														: "text-left") +
+													(column.numeric ? "text-right" : "text-left") +
 													" font-medium"
 												}
 											>
-												{column}
+												{column.label}
 											</th>
 										))}
 									</tr>
@@ -198,23 +146,26 @@ export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentPro
 								<tbody>
 									{rows.map((row, index) => (
 										<tr
-											key={String(row[0])}
+											key={`${row.email}-${String(row.attempt)}-${index}`}
 											className={
 												index % 2 === 0 ? "bg-background" : "bg-muted/35"
 											}
 										>
-											{row.map((cell, cellIndex) => (
+											{SHEET_COLUMNS.map((column) => (
 												<td
-													key={cellIndex}
+													key={column.key}
 													className={
 														"whitespace-nowrap border-b border-r px-3 py-2 tabular-nums " +
-														(numericColumns.has(columns[cellIndex])
+														(column.numeric
 															? "text-right"
 															: "text-left") +
 														" text-foreground/90"
 													}
 												>
-													{cell ?? "—"}
+													{formatSheetCell(
+														row[column.key],
+														column.numeric,
+													)}
 												</td>
 											))}
 										</tr>
@@ -227,42 +178,4 @@ export function SheetAnalyticsContent({ assignmentId }: SheetAnalyticsContentPro
 			)}
 		</div>
 	);
-}
-
-function engagement(duration: number | null) {
-	if (duration === null) return "missing";
-	if (duration < 60) return "rushed";
-	if (duration < 300) return "moderate";
-	return "engaged";
-}
-
-function formatDuration(duration: number | null) {
-	if (duration === null) return null;
-	const minutes = Math.floor(duration / 60);
-	const seconds = duration % 60;
-	return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-}
-
-function formatPercent(score: number | null) {
-	return score === null ? null : `${score.toFixed(2)}%`;
-}
-
-function formatRaw(raw: number | null, total: number | null) {
-	if (raw === null) return null;
-	return total ? `${raw}/${total}` : raw;
-}
-
-function makeNotes(input: {
-	postInvalid: boolean;
-	preRaw: number | null;
-	delta: number | null;
-	effortConsistent: string;
-}) {
-	const notes: string[] = [];
-	if (input.postInvalid) notes.push("Post-test duration below validity threshold");
-	if (input.preRaw !== null && input.preRaw >= 8)
-		notes.push("Ceiling effect — pre-test score already near maximum");
-	if (input.delta !== null && input.delta >= 4 && input.effortConsistent === "Yes")
-		notes.push(`Meaningful improvement of +${input.delta} with consistent effort`);
-	return notes.length ? notes.join("; ") : "No issues detected";
 }

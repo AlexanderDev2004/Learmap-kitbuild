@@ -58,11 +58,9 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 			postTestFormId: assignments.postTestFormId,
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
 			questionnaireFormId: assignments.questionnaireFormId,
+			tamFormId: assignments.tamFormId,
 			createdAt: assignments.createdAt,
 			goalMapTitle: sql<string | null>`goal_maps.title`.as("goal_map_title"),
-			learnerMapStatus: learnerMaps.status,
-			learnerMapAttempt: learnerMaps.attempt,
-			learnerMapUpdatedAt: learnerMaps.updatedAt,
 		})
 		.from(assignments)
 		.innerJoin(
@@ -79,19 +77,45 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 			),
 		)
 		.leftJoin(goalMaps, and(eq(assignments.goalMapId, goalMaps.id), isNull(goalMaps.deletedAt)))
-		.leftJoin(
-			learnerMaps,
-			and(
-				eq(learnerMaps.assignmentId, assignments.id),
-				eq(learnerMaps.userId, userId),
-				isNull(learnerMaps.deletedAt),
-			),
-		)
 		.where(and(isNull(assignments.deletedAt)))
 		.orderBy(desc(assignments.createdAt));
 
+	// A student can now have several attempts; the assignment list shows the
+	// latest attempt's state (draft while working, submitted after handing in).
+	const assignmentIdsForLearner = Array.from(new Set(assignmentsData.map((a) => a.id)));
+	const learnerMapRows =
+		assignmentIdsForLearner.length > 0
+			? yield* db
+					.select({
+						assignmentId: learnerMaps.assignmentId,
+						status: learnerMaps.status,
+						attempt: learnerMaps.attempt,
+						updatedAt: learnerMaps.updatedAt,
+					})
+					.from(learnerMaps)
+					.where(
+						and(
+							inArray(learnerMaps.assignmentId, assignmentIdsForLearner),
+							eq(learnerMaps.userId, userId),
+							isNull(learnerMaps.deletedAt),
+						),
+					)
+					.orderBy(asc(learnerMaps.attempt))
+			: [];
+	const latestLearnerMapByAssignment = new Map<
+		string,
+		{ status: "draft" | "submitted" | "graded"; attempt: number; updatedAt: Date }
+	>();
+	for (const row of learnerMapRows) {
+		latestLearnerMapByAssignment.set(row.assignmentId, {
+			status: row.status,
+			attempt: row.attempt,
+			updatedAt: row.updatedAt,
+		});
+	}
+
 	const formIds = assignmentsData.flatMap((a) =>
-		[a.preTestFormId, a.postTestFormId, a.questionnaireFormId].filter(
+		[a.preTestFormId, a.postTestFormId, a.questionnaireFormId, a.tamFormId].filter(
 			(id): id is string => id !== null,
 		),
 	);
@@ -112,67 +136,78 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 
 	const progressByFormId = new Map(progressRows.map((p) => [p.formId, p]));
 
-	// A questionnaire that is still a draft (not yet published) must not appear
-	// in the student flow: the teacher may still be editing it.
-	const questionnaireFormIds = Array.from(
+	// A questionnaire or TAM form that is still a draft (not yet published)
+	// must not appear in the student flow: the teacher may still be editing it.
+	const scheduleFormIds = Array.from(
 		new Set(
 			assignmentsData
-				.map((a) => a.questionnaireFormId)
+				.flatMap((a) => [a.questionnaireFormId, a.tamFormId])
 				.filter((id): id is string => id !== null),
 		),
 	);
-	const publishedQuestionnaireIds = new Set<string>();
-	if (questionnaireFormIds.length > 0) {
-		const questionnaireRows = yield* db
+	const publishedScheduleFormIds = new Set<string>();
+	if (scheduleFormIds.length > 0) {
+		const scheduleRows = yield* db
 			.select({ id: forms.id, status: forms.status })
 			.from(forms)
-			.where(and(inArray(forms.id, questionnaireFormIds), isNull(forms.deletedAt)));
-		for (const row of questionnaireRows) {
+			.where(and(inArray(forms.id, scheduleFormIds), isNull(forms.deletedAt)));
+		for (const row of scheduleRows) {
 			if (row.status === "published") {
-				publishedQuestionnaireIds.add(row.id);
+				publishedScheduleFormIds.add(row.id);
 			}
 		}
 	}
 
 	const uniqueAssignments = new Map(
-		assignmentsData.map((row) => [
-			row.id,
-			{
-				id: row.id,
-				title: row.title,
-				description: row.description,
-				goalMapId: row.goalMapId,
-				kitId: row.kitId,
-				preTestFormId: row.preTestFormId,
-				postTestFormId: row.postTestFormId,
-				delayedPostTestFormId: row.delayedPostTestFormId,
-				questionnaireFormId:
-					row.questionnaireFormId &&
-					publishedQuestionnaireIds.has(row.questionnaireFormId)
-						? row.questionnaireFormId
-						: null,
-				goalMapTitle: row.goalMapTitle,
-				dueAt: row.dueAt?.getTime(),
-				createdAt: row.createdAt?.getTime(),
-				status: row.learnerMapStatus || "not_started",
-				attempt: row.learnerMapAttempt || 0,
-				isLate:
-					row.dueAt &&
-					row.dueAt.getTime() < Date.now() &&
-					row.learnerMapStatus !== "submitted",
-				lastUpdated: row.learnerMapUpdatedAt?.getTime(),
-				preTestCompleted:
-					!row.preTestFormId ||
-					progressByFormId.get(row.preTestFormId)?.status === "completed",
-				postTestCompleted:
-					!row.postTestFormId ||
-					progressByFormId.get(row.postTestFormId)?.status === "completed",
-				questionnaireCompleted:
-					!row.questionnaireFormId ||
-					publishedQuestionnaireIds.has(row.questionnaireFormId) === false ||
-					progressByFormId.get(row.questionnaireFormId)?.status === "completed",
-			},
-		]),
+		assignmentsData.map((row) => {
+			const latestLearnerMap = latestLearnerMapByAssignment.get(row.id);
+			return [
+				row.id,
+				{
+					id: row.id,
+					title: row.title,
+					description: row.description,
+					goalMapId: row.goalMapId,
+					kitId: row.kitId,
+					preTestFormId: row.preTestFormId,
+					postTestFormId: row.postTestFormId,
+					delayedPostTestFormId: row.delayedPostTestFormId,
+					questionnaireFormId:
+						row.questionnaireFormId &&
+						publishedScheduleFormIds.has(row.questionnaireFormId)
+							? row.questionnaireFormId
+							: null,
+					tamFormId:
+						row.tamFormId && publishedScheduleFormIds.has(row.tamFormId)
+							? row.tamFormId
+							: null,
+					goalMapTitle: row.goalMapTitle,
+					dueAt: row.dueAt?.getTime(),
+					createdAt: row.createdAt?.getTime(),
+					status: latestLearnerMap?.status || "not_started",
+					attempt: latestLearnerMap?.attempt || 0,
+					isLate:
+						row.dueAt &&
+						row.dueAt.getTime() < Date.now() &&
+						latestLearnerMap?.status !== "submitted",
+					lastUpdated: latestLearnerMap?.updatedAt?.getTime(),
+					preTestCompleted:
+						!row.preTestFormId ||
+						progressByFormId.get(row.preTestFormId)?.status === "completed",
+					postTestCompleted:
+						!row.postTestFormId ||
+						progressByFormId.get(row.postTestFormId)?.status === "completed",
+					questionnaireCompleted:
+						!row.questionnaireFormId ||
+						publishedScheduleFormIds.has(row.questionnaireFormId) === false ||
+						progressByFormId.get(row.questionnaireFormId)?.status === "completed",
+					tamCompleted:
+						!row.tamFormId ||
+						publishedScheduleFormIds.has(row.tamFormId) === false ||
+						progressByFormId.get(row.tamFormId)?.status === "completed",
+				},
+			];
+		}),
 	);
 
 	return Array.from(uniqueAssignments.values());
@@ -207,6 +242,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 				preTestFormId: assignments.preTestFormId,
 				postTestFormId: assignments.postTestFormId,
 				delayedPostTestFormId: assignments.delayedPostTestFormId,
+				tamFormId: assignments.tamFormId,
 				delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
 				allowedConfigIds: assignments.allowedConfigIds,
 				configPolicy: assignments.configPolicy,
@@ -227,39 +263,42 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			goalMap: {
 				textId: sql<string | null>`goal_maps.text_id`.as("goal_map_text_id"),
 			},
-			learnerMap: {
-				id: sql<string>`learner_maps.id`.as("learner_map_id"),
-				nodes: sql<string | null>`learner_maps.nodes`.as("learner_map_nodes"),
-				edges: sql<string | null>`learner_maps.edges`.as("learner_map_edges"),
-				status: learnerMaps.status,
-				attempt: learnerMaps.attempt,
-				controlText: learnerMaps.controlText,
-				segmentConfigId: sql<string | null>`learner_maps.segment_config_id`.as(
-					"learner_map_segment_config_id",
-				),
-				configSelection: sql<string | null>`learner_maps.config_selection`.as(
-					"learner_map_config_selection",
-				),
-				completedTreatmentCounts: learnerMaps.completedTreatmentCounts,
-				completedTreatmentScores: learnerMaps.completedTreatmentScores,
-			},
 		})
 		.from(assignments)
 		.leftJoin(kits, and(eq(kits.id, assignments.kitId), isNull(kits.deletedAt)))
 		.leftJoin(goalMaps, and(eq(goalMaps.id, assignments.goalMapId), isNull(goalMaps.deletedAt)))
-		.leftJoin(
-			learnerMaps,
-			and(
-				eq(learnerMaps.assignmentId, assignments.id),
-				eq(learnerMaps.userId, userId),
-				isNull(learnerMaps.deletedAt),
-			),
-		)
 		.where(and(eq(assignments.id, input.assignmentId), isNull(assignments.deletedAt)))
 		.limit(1);
 
 	const result = results[0];
 	if (!result || !result.kit) return null;
+
+	// Every attempt is its own row, so fetch the newest attempt explicitly;
+	// joining learner_maps here would return the oldest row first.
+	const learnerMapRows = yield* db
+		.select({
+			id: learnerMaps.id,
+			nodes: learnerMaps.nodes,
+			edges: learnerMaps.edges,
+			status: learnerMaps.status,
+			attempt: learnerMaps.attempt,
+			controlText: learnerMaps.controlText,
+			segmentConfigId: learnerMaps.segmentConfigId,
+			configSelection: learnerMaps.configSelection,
+			completedTreatmentCounts: learnerMaps.completedTreatmentCounts,
+			completedTreatmentScores: learnerMaps.completedTreatmentScores,
+		})
+		.from(learnerMaps)
+		.where(
+			and(
+				eq(learnerMaps.assignmentId, input.assignmentId),
+				eq(learnerMaps.userId, userId),
+				isNull(learnerMaps.deletedAt),
+			),
+		)
+		.orderBy(desc(learnerMaps.attempt))
+		.limit(1);
+	const learnerMap = learnerMapRows[0] ?? null;
 
 	const textId = result.kit.textId || result.goalMap?.textId;
 	const [kitNodes, kitEdges, learnerMapNodes, learnerMapEdges, materialText, segments] =
@@ -267,11 +306,11 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			[
 				safeParseJson(result.kit.nodes, [], Schema.Array(NodeSchema)),
 				safeParseJson(result.kit.edges, [], Schema.Array(EdgeSchema)),
-				result.learnerMap
-					? safeParseJson(result.learnerMap.nodes, [], Schema.Array(NodeSchema))
+				learnerMap
+					? safeParseJson(learnerMap.nodes, [], Schema.Array(NodeSchema))
 					: Effect.succeed([]),
-				result.learnerMap
-					? safeParseJson(result.learnerMap.edges, [], Schema.Array(EdgeSchema))
+				learnerMap
+					? safeParseJson(learnerMap.edges, [], Schema.Array(EdgeSchema))
 					: Effect.succeed([]),
 				textId
 					? Effect.promise(() =>
@@ -387,8 +426,8 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 		offer,
 		offeredConfigIds: offeredConfigs.map((config) => config.id),
 		stored: {
-			selection: (result.learnerMap?.configSelection as ConfigSelection | null) ?? null,
-			configId: result.learnerMap?.segmentConfigId ?? null,
+			selection: (learnerMap?.configSelection as ConfigSelection | null) ?? null,
+			configId: learnerMap?.segmentConfigId ?? null,
 		},
 		preTestRequired,
 	});
@@ -417,24 +456,20 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			preTestRequired,
 			allowFullMap: offer.allowFullMap,
 			options: offeredConfigs,
-			attemptCounts: readCompletedTreatmentCounts(
-				result.learnerMap?.completedTreatmentCounts,
-			),
-			attemptScores: readCompletedTreatmentScores(
-				result.learnerMap?.completedTreatmentScores,
-			),
+			attemptCounts: readCompletedTreatmentCounts(learnerMap?.completedTreatmentCounts),
+			attemptScores: readCompletedTreatmentScores(learnerMap?.completedTreatmentScores),
 		},
-		learnerMap: result.learnerMap
+		learnerMap: learnerMap
 			? {
-					id: result.learnerMap.id,
+					id: learnerMap.id,
 					// Choosing a treatment creates the attempt before anything is
 					// saved, so the canvas starts from the kit until the learner
 					// has their own draft.
-					nodes: result.learnerMap.nodes === null ? kitNodes : learnerMapNodes,
-					edges: result.learnerMap.edges === null ? kitEdges : learnerMapEdges,
-					status: result.learnerMap.status,
-					attempt: result.learnerMap.attempt,
-					controlText: result.learnerMap.controlText,
+					nodes: learnerMap.nodes === null ? kitNodes : learnerMapNodes,
+					edges: learnerMap.edges === null ? kitEdges : learnerMapEdges,
+					status: learnerMap.status,
+					attempt: learnerMap.attempt,
+					controlText: learnerMap.controlText,
 				}
 			: null,
 	};
@@ -483,10 +518,11 @@ export const getDiagnosis = Effect.fn("getDiagnosis")(function* (
 			and(
 				eq(learnerMaps.assignmentId, input.assignmentId),
 				eq(learnerMaps.userId, userId),
+				inArray(learnerMaps.status, ["submitted", "graded"]),
 				isNull(learnerMaps.deletedAt),
 			),
 		)
-		.orderBy(desc(diagnoses.createdAt))
+		.orderBy(desc(learnerMaps.attempt), desc(diagnoses.createdAt))
 		.limit(1);
 
 	const result = results[0];
@@ -580,10 +616,34 @@ export const getPeerStats = Effect.fn("getPeerStats")(function* (
 				eq(learnerMaps.status, "submitted"),
 				isNull(learnerMaps.deletedAt),
 			),
-		);
+		)
+		.orderBy(asc(learnerMaps.attempt), asc(diagnoses.createdAt));
+
+	// A student can submit several treatments/attempts now. Peer stats
+	// compare each student's latest submitted attempt so one student's
+	// extra tries do not count as extra peers.
+	const latestByUser = new Map<
+		string,
+		{ userId: string; score: number | null; attempt: number }
+	>();
+	for (const row of allSubmittedMaps) {
+		const current = latestByUser.get(row.userId);
+		if (
+			!current ||
+			row.attempt > current.attempt ||
+			(row.attempt === current.attempt && row.score !== null)
+		) {
+			latestByUser.set(row.userId, {
+				userId: row.userId,
+				score: row.score,
+				attempt: row.attempt,
+			});
+		}
+	}
+	const latestSubmittedMaps = Array.from(latestByUser.values());
 
 	const currentUserMaps = allSubmittedMaps.filter((m) => m.userId === userId);
-	const peerMaps = allSubmittedMaps.filter((m) => m.userId !== userId);
+	const peerMaps = latestSubmittedMaps.filter((m) => m.userId !== userId);
 
 	const peerScores = peerMaps
 		.map((m) => m.score)

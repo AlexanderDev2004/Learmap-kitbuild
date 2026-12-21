@@ -1,4 +1,4 @@
-import { and, avg, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { isCorrectMcqAnswer } from "@/features/form/lib/form-scoring";
@@ -16,6 +16,7 @@ import {
 	assignmentTargets,
 	diagnoses,
 	formResponses,
+	forms,
 	goalMaps,
 	kits,
 	learnerMaps,
@@ -40,6 +41,7 @@ import {
 	latestDiagnosisByLearnerMap,
 	PerLinkDiagnosisSchema,
 	scoreToPercent,
+	summarizeLikertAnswers,
 } from "./analytics-service.shared";
 
 export type LearnerMapResult = Awaited<
@@ -113,6 +115,9 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			kitId: assignments.kitId,
 			preTestFormId: assignments.preTestFormId,
 			postTestFormId: assignments.postTestFormId,
+			delayedPostTestFormId: assignments.delayedPostTestFormId,
+			questionnaireFormId: assignments.questionnaireFormId,
+			tamFormId: assignments.tamFormId,
 			createdAt: assignments.createdAt,
 			dueAt: assignments.dueAt,
 		})
@@ -172,8 +177,10 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			firstInteractionAt: learnerMaps.firstInteractionAt,
 			segmentConfigId: learnerMaps.segmentConfigId,
 			configSelection: learnerMaps.configSelection,
+			configChosenAt: learnerMaps.configChosenAt,
 			userName: user.name,
 			userEmail: user.email,
+			studentId: user.studentId,
 			studyGroup: user.studyGroup,
 		})
 		.from(learnerMaps)
@@ -211,6 +218,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 	const segmentUsageRows = yield* db
 		.select({
 			userId: segmentActivity.userId,
+			attempt: segmentActivity.attempt,
 			segmentId: segmentActivity.segmentId,
 			configId: mapSegments.configId,
 			totalMs: segmentActivity.totalMs,
@@ -223,24 +231,29 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 				isNull(segmentActivity.deletedAt),
 			),
 		);
-	const segmentUsageByUser = new Map<string, { segments: number; totalMs: number }>();
-	const segmentUsageByUserConfig = new Map<string, { segments: number; totalMs: number }>();
-	const usageKey = (userId: string, configId: string) => `${userId}:${configId}`;
+	const segmentUsageByAttempt = new Map<string, { segments: number; totalMs: number }>();
+	const segmentUsageByAttemptConfig = new Map<string, { segments: number; totalMs: number }>();
+	const attemptKey = (userId: string, attempt: number) => `${userId}:${attempt}`;
+	const attemptConfigKey = (userId: string, attempt: number, configId: string) =>
+		`${userId}:${attempt}:${configId}`;
 	for (const row of segmentUsageRows) {
-		const usage = segmentUsageByUser.get(row.userId) ?? { segments: 0, totalMs: 0 };
+		const usage = segmentUsageByAttempt.get(attemptKey(row.userId, row.attempt)) ?? {
+			segments: 0,
+			totalMs: 0,
+		};
 		usage.segments += 1;
 		usage.totalMs += row.totalMs;
-		segmentUsageByUser.set(row.userId, usage);
+		segmentUsageByAttempt.set(attemptKey(row.userId, row.attempt), usage);
 
 		if (!row.configId) continue;
-		const key = usageKey(row.userId, row.configId);
-		const configUsage = segmentUsageByUserConfig.get(key) ?? {
+		const key = attemptConfigKey(row.userId, row.attempt, row.configId);
+		const configUsage = segmentUsageByAttemptConfig.get(key) ?? {
 			segments: 0,
 			totalMs: 0,
 		};
 		configUsage.segments += 1;
 		configUsage.totalMs += row.totalMs;
-		segmentUsageByUserConfig.set(key, configUsage);
+		segmentUsageByAttemptConfig.set(key, configUsage);
 	}
 
 	const segmentConfigRows = yield* db
@@ -251,16 +264,56 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 		.where(eq(segmentConfigs.goalMapId, assignment.goalMapId));
 	const segmentConfigNameById = new Map(segmentConfigRows.map((row) => [row.id, row.name]));
 
-	const testFormIds = [assignment.preTestFormId, assignment.postTestFormId].filter(
-		(formId): formId is string => formId !== null,
-	);
-	const questionRows = testFormIds.length
+	const linkedFormIds = [
+		assignment.preTestFormId,
+		assignment.postTestFormId,
+		assignment.delayedPostTestFormId,
+		assignment.questionnaireFormId,
+		assignment.tamFormId,
+	].filter((formId): formId is string => formId !== null);
+	const formMetaRows = linkedFormIds.length
 		? yield* db
-				.select({ id: questions.id, formId: questions.formId, options: questions.options })
-				.from(questions)
-				.where(and(inArray(questions.formId, testFormIds), isNull(questions.deletedAt)))
+				.select({ id: forms.id, title: forms.title, type: forms.type })
+				.from(forms)
+				.where(and(inArray(forms.id, linkedFormIds), isNull(forms.deletedAt)))
 		: [];
-	const responseRows = testFormIds.length
+	// Older datasets stored the TAM survey as a questionnaire. Detect both so
+	// Sheet Analytics and exports still find the TAM constructs.
+	const tamForm =
+		formMetaRows.find((form) => form.id === assignment.tamFormId) ??
+		formMetaRows.find((form) => form.type === "tam") ??
+		formMetaRows.find((form) => form.type === "questionnaire" && /tam/i.test(form.title));
+	const questionnaireForm =
+		assignment.questionnaireFormId && assignment.questionnaireFormId !== tamForm?.id
+			? (formMetaRows.find((form) => form.id === assignment.questionnaireFormId) ?? null)
+			: (formMetaRows.find(
+					(form) => form.type === "questionnaire" && form.id !== tamForm?.id,
+				) ?? null);
+
+	const scoredFormIds = Array.from(
+		new Set(
+			[
+				assignment.preTestFormId,
+				assignment.postTestFormId,
+				assignment.delayedPostTestFormId,
+				questionnaireForm?.id ?? null,
+				tamForm?.id ?? null,
+			].filter((formId): formId is string => formId !== null),
+		),
+	);
+	const questionRows = scoredFormIds.length
+		? yield* db
+				.select({
+					id: questions.id,
+					formId: questions.formId,
+					type: questions.type,
+					options: questions.options,
+				})
+				.from(questions)
+				.where(and(inArray(questions.formId, scoredFormIds), isNull(questions.deletedAt)))
+				.orderBy(asc(questions.orderIndex))
+		: [];
+	const responseRows = scoredFormIds.length
 		? yield* db
 				.select({
 					formId: formResponses.formId,
@@ -271,7 +324,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 				.from(formResponses)
 				.where(
 					and(
-						inArray(formResponses.formId, testFormIds),
+						inArray(formResponses.formId, scoredFormIds),
 						isNull(formResponses.deletedAt),
 					),
 				)
@@ -288,9 +341,8 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 		responsesByFormAndUser.set(`${response.formId}:${response.userId}`, response);
 	}
 
-	const scoreTestResponse = (formId: string | null, userId: string) =>
+	const parseResponseAnswers = (formId: string, userId: string) =>
 		Effect.gen(function* () {
-			if (!formId) return null;
 			const response = responsesByFormAndUser.get(`${formId}:${userId}`);
 			if (!response) return null;
 			const answers = yield* safeParseJson(
@@ -298,6 +350,15 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 				{},
 				Schema.Record({ key: Schema.String, value: Schema.Unknown }),
 			);
+			return { response, answers };
+		});
+
+	const scoreTestResponse = (formId: string | null, userId: string) =>
+		Effect.gen(function* () {
+			if (!formId) return null;
+			const parsed = yield* parseResponseAnswers(formId, userId);
+			if (!parsed) return null;
+			const { response, answers } = parsed;
 			let correct = 0;
 			let total = 0;
 			for (const question of questionsByForm.get(formId) ?? []) {
@@ -325,13 +386,31 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			};
 		});
 
+	const scoreLikertResponse = (formId: string | null, userId: string, splitConstructs: boolean) =>
+		Effect.gen(function* () {
+			if (!formId) return null;
+			const parsed = yield* parseResponseAnswers(formId, userId);
+			if (!parsed) return null;
+			const likertQuestionIds = (questionsByForm.get(formId) ?? [])
+				.filter((question) => question.type === "likert")
+				.map((question) => question.id);
+			if (likertQuestionIds.length === 0) return null;
+			return summarizeLikertAnswers(likertQuestionIds, parsed.answers, {
+				splitConstructs,
+			});
+		});
+
 	const finalLearners = yield* Effect.all(
 		learnerMapsData.map((lm) =>
 			Effect.gen(function* () {
-				const [preTest, postTest] = yield* Effect.all([
-					scoreTestResponse(assignment.preTestFormId, lm.userId),
-					scoreTestResponse(assignment.postTestFormId, lm.userId),
-				]);
+				const [preTest, postTest, delayedPostTest, questionnaireSummary, tamSummary] =
+					yield* Effect.all([
+						scoreTestResponse(assignment.preTestFormId, lm.userId),
+						scoreTestResponse(assignment.postTestFormId, lm.userId),
+						scoreTestResponse(assignment.delayedPostTestFormId, lm.userId),
+						scoreLikertResponse(questionnaireForm?.id ?? null, lm.userId, false),
+						scoreLikertResponse(tamForm?.id ?? null, lm.userId, true),
+					]);
 				const diagnosis = diagnosisByLearnerMapId.get(lm.id);
 				let correct = 0;
 				let missing = 0;
@@ -365,19 +444,23 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					: lm.configSelection === "full"
 						? "Full"
 						: null;
-				// Activity only counts for the design this attempt worked through;
-				// a Full attempt has no segments, and legacy attempts without a
-				// recorded design keep their total so they still appear.
+				// Activity only counts for this attempt and the design it worked
+				// through; a Full attempt has no segments, and legacy attempts
+				// without a recorded design keep their attempt total so they still
+				// appear.
 				const segmentUsage = lm.segmentConfigId
-					? segmentUsageByUserConfig.get(usageKey(lm.userId, lm.segmentConfigId))
+					? segmentUsageByAttemptConfig.get(
+							attemptConfigKey(lm.userId, lm.attempt, lm.segmentConfigId),
+						)
 					: lm.configSelection === "full"
 						? undefined
-						: segmentUsageByUser.get(lm.userId);
+						: segmentUsageByAttempt.get(attemptKey(lm.userId, lm.attempt));
 
 				return yield* Schema.encode(LearnerAnalyticsSchema)({
 					userId: lm.userId,
 					userName: lm.userName,
 					userEmail: lm.userEmail,
+					studentId: lm.studentId ?? null,
 					learnerMapId: lm.id,
 					studyGroup:
 						lm.studyGroup === "experiment"
@@ -408,9 +491,19 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					postTestTotal: postTest?.total ?? null,
 					postTestScore: postTest?.score ?? null,
 					postTestDurationSeconds: postTest?.durationSeconds ?? null,
+					delayedPostTestRaw: delayedPostTest?.raw ?? null,
+					delayedPostTestTotal: delayedPostTest?.total ?? null,
+					delayedPostTestScore: delayedPostTest?.score ?? null,
+					delayedPostTestDurationSeconds: delayedPostTest?.durationSeconds ?? null,
+					questionnaireMean: questionnaireSummary?.mean ?? null,
+					questionnaireLikertCount: questionnaireSummary?.count ?? null,
+					tamMean: tamSummary?.mean ?? null,
+					tamPuMean: tamSummary?.puMean ?? null,
+					tamPeouMean: tamSummary?.peouMean ?? null,
 					segmentConfigId: lm.segmentConfigId,
 					segmentConfigName,
 					configSelection: lm.configSelection,
+					configChosenAt: lm.configChosenAt?.getTime() ?? null,
 					segmentsVisited: segmentUsage?.segments ?? 0,
 					segmentTimeSeconds: segmentUsage
 						? Math.round(segmentUsage.totalMs / 1000)
@@ -460,6 +553,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 						userId: user.id,
 						userName: user.name,
 						userEmail: user.email,
+						studentId: user.studentId,
 						studyGroup: user.studyGroup,
 					})
 					.from(user)
@@ -472,9 +566,14 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 	}
 
 	const summary = {
-		totalLearners: finalLearners.length,
-		submittedCount: finalLearners.filter((l) => l.status === "submitted").length,
-		draftCount: finalLearners.filter((l) => l.status === "draft").length,
+		// A student can submit several attempts now; learner counts stay per
+		// student while the score statistics cover every attempt row.
+		totalLearners: new Set(finalLearners.map((l) => l.userId)).size,
+		submittedCount: new Set(
+			finalLearners.filter((l) => l.status === "submitted").map((l) => l.userId),
+		).size,
+		draftCount: new Set(finalLearners.filter((l) => l.status === "draft").map((l) => l.userId))
+			.size,
 		avgScore: scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
 		medianScore:
 			scores.length > 0 ? scores.sort((a, b) => a - b)[Math.floor(scores.length / 2)] : null,

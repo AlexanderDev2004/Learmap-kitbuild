@@ -206,12 +206,14 @@ async function buildExpandStatements(
 	statements.push(
 		"CREATE INDEX IF NOT EXISTS `segment_configs_goalMapId_idx` ON `segment_configs` (`goal_map_id`)",
 	);
-	if (!tables.has("segment_activity")) {
+	const hadSegmentActivity = tables.has("segment_activity");
+	if (!hadSegmentActivity) {
 		statements.push(`CREATE TABLE \`segment_activity\` (
 			\`id\` text PRIMARY KEY NOT NULL,
 			\`assignment_id\` text NOT NULL,
 			\`user_id\` text NOT NULL,
 			\`segment_id\` text NOT NULL,
+			\`attempt\` integer DEFAULT 1 NOT NULL,
 			\`visits\` integer DEFAULT 0 NOT NULL,
 			\`total_ms\` integer DEFAULT 0 NOT NULL,
 			\`first_viewed_at\` integer NOT NULL,
@@ -222,10 +224,18 @@ async function buildExpandStatements(
 			FOREIGN KEY (\`assignment_id\`) REFERENCES \`assignments\`(\`id\`) ON UPDATE no action ON DELETE cascade,
 			FOREIGN KEY (\`segment_id\`) REFERENCES \`map_segments\`(\`id\`) ON UPDATE no action ON DELETE cascade
 		)`);
+	} else {
+		const segmentActivityColumns = await columnNames("segment_activity");
+		if (!segmentActivityColumns.has("attempt")) {
+			statements.push(
+				"ALTER TABLE `segment_activity` ADD `attempt` integer DEFAULT 1 NOT NULL",
+			);
+		}
+		statements.push("DROP INDEX IF EXISTS `segment_activity_assignment_user_segment_unique`");
 	}
 	statements.push(
 		"CREATE INDEX IF NOT EXISTS `segment_activity_assignmentId_idx` ON `segment_activity` (`assignment_id`)",
-		"CREATE UNIQUE INDEX IF NOT EXISTS `segment_activity_assignment_user_segment_unique` ON `segment_activity` (`assignment_id`,`user_id`,`segment_id`)",
+		"CREATE UNIQUE INDEX IF NOT EXISTS `segment_activity_assignment_user_segment_attempt_unique` ON `segment_activity` (`assignment_id`,`user_id`,`segment_id`,`attempt`)",
 	);
 
 	const assignmentColumns = await columnNames("assignments");

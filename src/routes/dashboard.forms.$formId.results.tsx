@@ -5,6 +5,7 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { conditionForStudyGroup } from "@/features/analyzer/lib/analytics-service.shared";
 import { Guard } from "@/features/auth/components/Guard";
 import { AggregatedResponses } from "@/features/form/components/aggregated-responses";
 import { IndividualResponsesTable } from "@/features/form/components/individual-responses-table";
@@ -35,7 +36,7 @@ function FormResultsPage() {
 		FormRpc.getFormResponses({
 			formId: formId,
 			page: 1,
-			limit: 100,
+			limit: 10000,
 		}),
 	);
 
@@ -136,34 +137,64 @@ function FormResultsPage() {
 	);
 }
 
+function formatCsvAnswer(question: QuestionOutput, answer: unknown): string {
+	if (answer === undefined || answer === null) return "";
+	const options = question.options;
+
+	if (question.type === "mcq" && options?.type === "mcq") {
+		const selectedIds = Array.isArray(answer) ? answer.map(String) : [String(answer)];
+		const texts = selectedIds
+			.map((id) => options.options.find((option) => option.id === id)?.text ?? id)
+			.filter((text) => text.length > 0);
+		return texts.join(", ");
+	}
+
+	if (question.type === "likert" && options?.type === "likert") {
+		const value = String(answer);
+		return `${value} (${options.labels[value] ?? value})`;
+	}
+
+	if (typeof answer === "object") return JSON.stringify(answer);
+	return String(answer);
+}
+
 function generateCsv(
 	responses: ReadonlyArray<FormResponseOutput>,
 	questions: ReadonlyArray<QuestionOutput>,
 ): string {
 	const headers = [
 		"Student Name",
+		"Student ID",
 		"Email",
+		"Study Group",
+		"Condition",
 		"Submitted At",
 		"Time Spent (seconds)",
+		"Score (%)",
+		"Correct",
+		"Total Scored Questions",
 		...questions.map((q) => q.questionText),
 	];
 	const rows = responses.map((response) => {
 		const submittedAt = response.submittedAt
 			? new Date(response.submittedAt).toISOString()
 			: "";
+		const scorePercent =
+			response.score === null ? "" : (Math.round(response.score * 10000) / 100).toString();
 
-		const questionAnswers = questions.map((q) => {
-			const answer = response.answers?.[q.id];
-			if (answer === undefined || answer === null) return "";
-			if (typeof answer === "object") return JSON.stringify(answer);
-			return String(answer);
-		});
+		const questionAnswers = questions.map((q) => formatCsvAnswer(q, response.answers?.[q.id]));
 
 		return [
 			response.user.name ?? "",
+			response.user.studentId ?? "",
 			response.user.email ?? "",
+			response.user.studyGroup ?? "",
+			conditionForStudyGroup(response.user.studyGroup),
 			submittedAt,
 			response.timeSpentSeconds?.toString() ?? "",
+			scorePercent,
+			response.correctCount.toString(),
+			response.totalScoredQuestions.toString(),
 			...questionAnswers,
 		];
 	});

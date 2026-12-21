@@ -53,6 +53,8 @@ function AssignmentsManagePage() {
 				preTestFormId: a.preTestFormId,
 				postTestFormId: a.postTestFormId,
 				delayedPostTestFormId: a.delayedPostTestFormId,
+				questionnaireFormId: a.questionnaireFormId,
+				tamFormId: a.tamFormId,
 				preTestSubmitted: a.preTestSubmitted ?? null,
 				postTestSubmitted: a.postTestSubmitted ?? null,
 				delayedPostTestSubmitted: a.delayedPostTestSubmitted ?? null,

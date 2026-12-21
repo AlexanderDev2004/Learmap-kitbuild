@@ -59,10 +59,12 @@ export interface AssignmentDetailPageProps {
 		postTestFormId: string | null;
 		delayedPostTestFormId: string | null;
 		questionnaireFormId: string | null;
+		tamFormId: string | null;
 		preTestForm: FormInfo | null;
 		postTestForm: FormInfo | null;
 		delayedPostTestForm: FormInfo | null;
 		questionnaireForm: FormInfo | null;
+		tamForm: FormInfo | null;
 		delayedPostTestDelayDays: number | null;
 		createdAt: Date;
 		updatedAt: Date;
@@ -80,6 +82,7 @@ export interface AssignmentDetailPageProps {
 		postTestSubmitted: number | null;
 		delayedPostTestSubmitted: number | null;
 		questionnaireSubmitted: number | null;
+		tamSubmitted: number | null;
 	};
 }
 
@@ -395,10 +398,20 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 										total={assignment.totalStudents}
 									/>
 								)}
+								{assignment.tamForm && (
+									<FormCard
+										form={assignment.tamForm}
+										label="TAM Survey"
+										variant="secondary"
+										submitted={assignment.tamSubmitted}
+										total={assignment.totalStudents}
+									/>
+								)}
 								{!assignment.preTestForm &&
 									!assignment.postTestForm &&
 									!assignment.delayedPostTestForm &&
-									!assignment.questionnaireForm && (
+									!assignment.questionnaireForm &&
+									!assignment.tamForm && (
 										<p className="text-sm text-muted-foreground md:col-span-2">
 											No forms attached to this assignment
 										</p>
@@ -696,6 +709,7 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 				currentPostTestFormId={assignment.postTestFormId}
 				currentDelayedPostTestFormId={assignment.delayedPostTestFormId}
 				currentQuestionnaireFormId={assignment.questionnaireFormId}
+				currentTamFormId={assignment.tamFormId}
 				currentDelayedPostTestDelayDays={assignment.delayedPostTestDelayDays}
 				onSaved={() => {
 					void queryClient.invalidateQueries({ queryKey: ["assignments"] });

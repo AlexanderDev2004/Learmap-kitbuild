@@ -79,6 +79,24 @@ metrics page breaks results down by configuration (including Full).
 
 **Measured variables:** pretest, posttest, map score (learner map vs goal map match), completion time, and student perception questionnaire. Sub-Map Scoring (SMS) and build-order analysis are deliberately **not** used.
 
+### Thesis data exports
+
+Every submitted attempt is stored separately, so a learner who tries both
+segment configurations (or repeats one) keeps each attempt's map, diagnosis,
+score, treatment, and segment timing. Static Analyzer lists each attempt
+(configuration + attempt number) and its CSV/JSON export includes the map
+score, correct/missing/excessive links, build and segment time, configuration
+selection mode (`full`/`pinned`/`chosen`), attempt timestamps, pre/post/delayed
+tests, questionnaire mean, and TAM PU/PEoU means. Sheet Analytics shows the same
+variables in one research sheet with attempt ID, configuration, selection mode,
+dates, and its own CSV export; targeted students who never started keep a row.
+Forms > View Results exports every response (not only the first page) with
+student ID, study group, condition, score, and readable answers. Form responses
+are stored per learner and form, while map attempts are per attempt: when a
+learner has several attempts, the same pre/post/delayed/questionnaire/TAM
+results repeat on each attempt row so the file can be analyzed per attempt
+without extra joins.
+
 ---
 
 ## Features
@@ -98,7 +116,7 @@ LearnMap reimplements the core KitBuild workflow with modern tooling:
 | Aiken Import/Export      | Import and export assessment questions in the Moodle [Aiken format](https://docs.moodle.org/en/Aiken_format)    |
 | Answer Review Control    | Teachers toggle "Show Answer" so students see which questions they missed after submission                      |
 | Assignment Management    | Deadlines, time limits, access controls, and per-assignment associated forms (pretest/posttest/questionnaire)   |
-| Research Dashboard       | Analytics sheets with per-configuration breakdown, student-level results, and exportable CSV                    |
+| Research Dashboard       | Analytics sheets with per-configuration and per-attempt breakdown, student-level results, and exportable CSV    |
 | Feedback System          | Targeted feedback based on diagnosis results                                                                    |
 
 ### Segments, configurations, and frames

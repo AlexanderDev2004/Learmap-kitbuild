@@ -46,6 +46,7 @@ export interface AssignmentListItem {
 	postTestFormId?: string | null;
 	delayedPostTestFormId?: string | null;
 	questionnaireFormId?: string | null;
+	tamFormId?: string | null;
 }
 
 type ViewMode = "teacher" | "student";
@@ -435,6 +436,22 @@ function StudentCard({
 								>
 									<ClipboardListIcon className="size-3" />
 									Kuesioner
+								</Link>
+							</>
+						)}
+						{assignment.tamFormId && (
+							<>
+								<span className="text-muted-foreground">·</span>
+								<Link
+									to="/dashboard/forms/take"
+									search={{
+										formId: assignment.tamFormId,
+										redirectBack: "/dashboard/assignments",
+									}}
+									className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 font-medium hover:bg-muted"
+								>
+									<ClipboardListIcon className="size-3" />
+									TAM
 								</Link>
 							</>
 						)}

@@ -17,6 +17,7 @@ export type WizardFields = {
 		postTestFormId: string;
 		delayedPostTestFormId: string;
 		questionnaireFormId: string;
+		tamFormId: string;
 		delayedPostTestDelayDays: number;
 	};
 	assignment: { selectedCohorts: string[]; selectedUsers: string[] };
@@ -58,6 +59,7 @@ const initialFields: WizardFields = {
 		postTestFormId: "",
 		delayedPostTestFormId: "",
 		questionnaireFormId: "",
+		tamFormId: "",
 		delayedPostTestDelayDays: 7,
 	},
 	assignment: { selectedCohorts: [], selectedUsers: [] },

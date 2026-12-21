@@ -80,6 +80,7 @@ export const LearnerAnalyticsSchema = Schema.Struct({
 	userId: Schema.String,
 	userName: Schema.String,
 	userEmail: Schema.String,
+	studentId: Schema.NullOr(Schema.String),
 	learnerMapId: Schema.String,
 	studyGroup: Schema.optional(
 		Schema.Union(Schema.Literal("experiment"), Schema.Literal("control")),
@@ -106,6 +107,16 @@ export const LearnerAnalyticsSchema = Schema.Struct({
 	postTestTotal: Schema.NullOr(Schema.Number),
 	postTestScore: Schema.NullOr(Schema.Number),
 	postTestDurationSeconds: Schema.NullOr(Schema.Number),
+	delayedPostTestRaw: Schema.NullOr(Schema.Number),
+	delayedPostTestTotal: Schema.NullOr(Schema.Number),
+	delayedPostTestScore: Schema.NullOr(Schema.Number),
+	delayedPostTestDurationSeconds: Schema.NullOr(Schema.Number),
+	// Perception (questionnaire) mean and TAM construct means (Likert 1-5).
+	questionnaireMean: Schema.NullOr(Schema.Number),
+	questionnaireLikertCount: Schema.NullOr(Schema.Number),
+	tamMean: Schema.NullOr(Schema.Number),
+	tamPuMean: Schema.NullOr(Schema.Number),
+	tamPeouMean: Schema.NullOr(Schema.Number),
 	// Segmentation treatment applied to this learner plus how they used it:
 	// distinct segments opened and total time logged on segments. The
 	// configuration fields name the design this attempt worked through; "Full"
@@ -116,6 +127,7 @@ export const LearnerAnalyticsSchema = Schema.Struct({
 	configSelection: Schema.NullOr(
 		Schema.Union(Schema.Literal("full"), Schema.Literal("pinned"), Schema.Literal("chosen")),
 	),
+	configChosenAt: Schema.NullOr(Schema.Number),
 	segmentsVisited: Schema.Number,
 	segmentTimeSeconds: Schema.NullOr(Schema.Number),
 });
@@ -146,6 +158,53 @@ export type LearnerMapDiagnosis = {
 export function scoreToPercent(score: number | null): number | null {
 	if (score === null) return null;
 	return Math.round(score * 10000) / 100;
+}
+
+/** Study group maps to the experimental condition used in thesis tables. */
+export function conditionForStudyGroup(studyGroup: string | null | undefined): string {
+	if (studyGroup === "experiment") return "concept_map";
+	if (studyGroup === "control") return "summarizing";
+	return "";
+}
+
+export type LikertSummary = {
+	mean: number | null;
+	puMean: number | null;
+	peouMean: number | null;
+	count: number;
+};
+
+/**
+ * Average Likert answers in question order. When splitConstructs is true the
+ * ordered items are split in half for the TAM constructs (PU then PEoU).
+ */
+export function summarizeLikertAnswers(
+	questionIds: readonly string[],
+	answers: Readonly<Record<string, unknown>>,
+	options: { splitConstructs?: boolean } = {},
+): LikertSummary {
+	const answered = questionIds.map((questionId) => {
+		const raw = answers[questionId];
+		if (raw === null || raw === undefined || raw === "") return null;
+		const num = Number(raw);
+		return Number.isFinite(num) && num > 0 ? num : null;
+	});
+	const values = answered.filter((value): value is number => value !== null);
+	const average = (nums: readonly number[]) =>
+		nums.length > 0 ? nums.reduce((sum, value) => sum + value, 0) / nums.length : null;
+	const mean = average(values);
+	if (!options.splitConstructs) {
+		return { mean, puMean: null, peouMean: null, count: values.length };
+	}
+	const splitAt = Math.ceil(questionIds.length / 2);
+	const firstHalf = answered.slice(0, splitAt).filter((value): value is number => value !== null);
+	const secondHalf = answered.slice(splitAt).filter((value): value is number => value !== null);
+	return {
+		mean,
+		puMean: average(firstHalf),
+		peouMean: average(secondHalf),
+		count: values.length,
+	};
 }
 
 /**
@@ -249,6 +308,7 @@ export const NotStartedLearnerSchema = Schema.Struct({
 	userId: Schema.String,
 	userName: Schema.String,
 	userEmail: Schema.String,
+	studentId: Schema.NullOr(Schema.String),
 	studyGroup: Schema.optional(
 		Schema.NullOr(Schema.Union(Schema.Literal("experiment"), Schema.Literal("control"))),
 	),

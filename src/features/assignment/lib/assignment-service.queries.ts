@@ -31,6 +31,7 @@ export const listTeacherAssignments = Effect.fn("listTeacherAssignments")(functi
 			postTestFormId: assignments.postTestFormId,
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
 			questionnaireFormId: assignments.questionnaireFormId,
+			tamFormId: assignments.tamFormId,
 			delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
 			createdAt: assignments.createdAt,
 			updatedAt: assignments.updatedAt,
@@ -131,6 +132,7 @@ export const listTeacherAssignments = Effect.fn("listTeacherAssignments")(functi
 					row.postTestFormId,
 					row.delayedPostTestFormId,
 					row.questionnaireFormId,
+					row.tamFormId,
 				];
 				for (const id of ids) {
 					if (id !== null) acc.push(id);
@@ -374,6 +376,7 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 			postTestFormId: assignments.postTestFormId,
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
 			questionnaireFormId: assignments.questionnaireFormId,
+			tamFormId: assignments.tamFormId,
 			delayedPostTestDelayDays: assignments.delayedPostTestDelayDays,
 			allowedConfigIds: assignments.allowedConfigIds,
 			configPolicy: assignments.configPolicy,
@@ -441,6 +444,7 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 		assignment.postTestFormId,
 		assignment.delayedPostTestFormId,
 		assignment.questionnaireFormId,
+		assignment.tamFormId,
 	].filter((id): id is string => id !== null);
 
 	const formDetails =
@@ -576,10 +580,20 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 		.select({
 			userId: learnerMaps.userId,
 			status: learnerMaps.status,
+			attempt: learnerMaps.attempt,
 			submittedAt: learnerMaps.submittedAt,
 		})
 		.from(learnerMaps)
-		.where(and(eq(learnerMaps.assignmentId, assignmentId), isNull(learnerMaps.deletedAt)));
+		.where(and(eq(learnerMaps.assignmentId, assignmentId), isNull(learnerMaps.deletedAt)))
+		.orderBy(learnerMaps.attempt);
+
+	// The page shows one state per student; with several attempts, use the
+	// latest attempt's status/submission time.
+	const latestLearnerMapByUser = new Map<string, (typeof learnerMapRows)[number]>();
+	for (const row of learnerMapRows) {
+		latestLearnerMapByUser.set(row.userId, row);
+	}
+	const latestLearnerMapRows = Array.from(latestLearnerMapByUser.values());
 
 	const submittedUserIds = new Set(
 		learnerMapRows
@@ -636,18 +650,21 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 		questionnaireForm: assignment.questionnaireFormId
 			? (formMap.get(assignment.questionnaireFormId) ?? null)
 			: null,
+		tamForm: assignment.tamFormId ? (formMap.get(assignment.tamFormId) ?? null) : null,
 		totalStudents,
 		submittedStudents,
 		assignedCohorts,
 		assignedUsers: allAssignedUsers,
-		learnerMaps: learnerMapRows.map((lm) => ({
+		learnerMaps: latestLearnerMapRows.map((lm) => ({
 			userId: lm.userId,
 			status: lm.status,
+			attempt: lm.attempt,
 			submittedAt: lm.submittedAt?.getTime() ?? null,
 		})),
 		preTestSubmitted: countFormResponses(assignment.preTestFormId),
 		postTestSubmitted: countFormResponses(assignment.postTestFormId),
 		delayedPostTestSubmitted: countFormResponses(assignment.delayedPostTestFormId),
 		questionnaireSubmitted: countFormResponses(assignment.questionnaireFormId),
+		tamSubmitted: countFormResponses(assignment.tamFormId),
 	};
 });
