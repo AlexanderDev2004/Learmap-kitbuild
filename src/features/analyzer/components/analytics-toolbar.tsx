@@ -52,7 +52,7 @@ export function AnalyticsToolbar({
 	);
 
 	const handleExport = useCallback(
-		(format: "csv" | "json" | "prepost") => {
+		(format: "csv" | "json" | "prepost" | "anonymous") => {
 			if (!selectedAssignmentId || !analyticsData) return;
 			exportMutation.mutate({ analytics: analyticsData, format });
 		},
@@ -125,6 +125,17 @@ export function AnalyticsToolbar({
 					>
 						<Download className="size-4" />
 						<span className="hidden sm:inline">Export Pre/Post Gain</span>
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						className="h-8 gap-1"
+						onClick={() => handleExport("anonymous")}
+						disabled={!selectedAssignmentId || exportMutation.isPending}
+						title="One anonymous row per participant without names, emails, student IDs, or user IDs"
+					>
+						<Download className="size-4" />
+						<span className="hidden sm:inline">Export Anonymous</span>
 					</Button>
 
 					<ToolbarButton

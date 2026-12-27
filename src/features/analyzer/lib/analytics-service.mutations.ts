@@ -10,6 +10,7 @@ import {
 	ExportAnalyticsDataInput,
 	ExportResultSchema,
 } from "./analytics-service.shared";
+import { researchParticipants } from "./research-dashboard";
 
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 const value = (v: number | string | null | undefined) => String(v ?? "");
@@ -101,10 +102,105 @@ function buildPrePostGainCsv(analytics: AssignmentAnalytics): string {
 	return Papa.unparse(rows, { header: false });
 }
 
+/** One row per participant with no direct identifiers. Codes are sequential. */
+function buildAnonymousResearchCsv(analytics: AssignmentAnalytics): string {
+	const header = [
+		"ParticipantCode",
+		"AssignmentTitle",
+		"StudyGroup",
+		"Segmentation",
+		"Status",
+		"Attempts",
+		"FinalMapScore",
+		"MapCorrect",
+		"MapMissing",
+		"MapExcessive",
+		"TotalGoalPropositions",
+		"MapBuildDurationSeconds",
+		"SegmentsVisited",
+		"SegmentTimeSeconds",
+		"PreTestRaw",
+		"PreTestTotal",
+		"PreTestScore",
+		"PreTestDurationSeconds",
+		"PostTestRaw",
+		"PostTestTotal",
+		"PostTestScore",
+		"PostTestDurationSeconds",
+		"DelayedPostTestRaw",
+		"DelayedPostTestTotal",
+		"DelayedPostTestScore",
+		"DelayedPostTestDurationSeconds",
+		"Gain",
+		"NormalizedGain",
+		"DelayedGain",
+		"ParticipantCompleteness",
+		"QuestionnaireMean",
+		"TAMMean",
+		"TAMPuMean",
+		"TAMPeouMean",
+	];
+	const sorted = [...researchParticipants(analytics)].sort(
+		(a, b) =>
+			a.group.localeCompare(b.group) ||
+			a.segmentation.localeCompare(b.segmentation) ||
+			a.completeness.localeCompare(b.completeness) ||
+			a.userId.localeCompare(b.userId),
+	);
+	const rows: string[][] = [header];
+	for (const [index, participant] of sorted.entries()) {
+		rows.push([
+			`P${String(index + 1).padStart(3, "0")}`,
+			analytics.assignment.title,
+			participant.group,
+			participant.segmentation,
+			participant.status,
+			String(participant.attempts),
+			value(participant.mapScore),
+			value(participant.mapCorrect),
+			value(participant.mapMissing),
+			value(participant.mapExcessive),
+			value(participant.totalGoalPropositions),
+			value(participant.mapBuildDurationSeconds),
+			value(participant.segmentsVisited),
+			value(participant.segmentTimeSeconds),
+			value(participant.preTestRaw),
+			value(participant.preTestTotal),
+			value(participant.preTestScore),
+			value(participant.preTestDurationSeconds),
+			value(participant.postTestRaw),
+			value(participant.postTestTotal),
+			value(participant.postTestScore),
+			value(participant.postTestDurationSeconds),
+			value(participant.delayedPostTestRaw),
+			value(participant.delayedPostTestTotal),
+			value(participant.delayedPostTestScore),
+			value(participant.delayedPostTestDurationSeconds),
+			value(participant.gain),
+			value(participant.normalizedGain),
+			value(participant.delayedGain),
+			participant.completeness,
+			value(participant.questionnaireMean),
+			value(participant.tamMean),
+			value(participant.tamPuMean),
+			value(participant.tamPeouMean),
+		]);
+	}
+	return Papa.unparse(rows, { header: false });
+}
+
 export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 	input: ExportAnalyticsDataInput,
 ) {
 	const timestamp = new Date().toISOString().replace(/[:.]/g, "").substring(0, 15);
+
+	if (input.format === "anonymous") {
+		return yield* Schema.encode(ExportResultSchema)({
+			filename: `KB-Anonymous-Research-${timestamp}.csv`,
+			data: buildAnonymousResearchCsv(input.analytics),
+			contentType: "text/csv",
+		});
+	}
 
 	if (input.format === "prepost") {
 		return yield* Schema.encode(ExportResultSchema)({

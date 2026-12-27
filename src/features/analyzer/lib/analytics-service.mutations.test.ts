@@ -229,6 +229,45 @@ describe("exportAnalyticsData", () => {
 		expect(rows[2].ParticipantCompleteness).toBe("not_started");
 	});
 
+	it("exports an anonymous dataset without direct identifiers", () => {
+		const result = Effect.runSync(
+			exportAnalyticsData({ analytics: mockAnalytics, format: "anonymous" }),
+		);
+		expect(result.filename).toMatch(/^KB-Anonymous-Research-[^.]+\.csv$/);
+		expect(result.data).toContain("ParticipantCode");
+		expect(result.data).not.toContain("UserName");
+		expect(result.data).not.toContain("UserEmail");
+		expect(result.data).not.toContain("StudentID");
+		expect(result.data).not.toContain("UserID");
+		expect(result.data).not.toContain("Alice");
+		expect(result.data).not.toContain("alice@kitbuild.mail");
+		expect(result.data).not.toContain("STD-001");
+		expect(result.data).not.toContain("u1");
+		const rows = Papa.parse<Record<string, string>>(result.data, { header: true }).data;
+		expect(rows).toHaveLength(3);
+		expect(rows.map((row) => row.ParticipantCode)).toEqual(["P001", "P002", "P003"]);
+		expect(rows.find((row) => row.ParticipantCode === "P001")).toMatchObject({
+			StudyGroup: "control",
+			Segmentation: "Summarizing",
+			PreTestScore: "",
+			ParticipantCompleteness: "missing_pre_test; missing_post_test",
+		});
+		expect(rows.find((row) => row.ParticipantCode === "P002")).toMatchObject({
+			StudyGroup: "experiment",
+			Segmentation: "",
+			ParticipantCompleteness: "not_started",
+		});
+		expect(rows.find((row) => row.ParticipantCode === "P003")).toMatchObject({
+			StudyGroup: "experiment",
+			Segmentation: "Segmentasi Paragraf",
+			PreTestScore: "60",
+			PostTestScore: "100",
+			Gain: "40",
+			NormalizedGain: "1",
+			ParticipantCompleteness: "complete",
+		});
+	});
+
 	it("should export as JSON with all sections", () => {
 		const result = Effect.runSync(
 			exportAnalyticsData({ analytics: mockAnalytics, format: "json" }),

@@ -41,7 +41,12 @@ export const MapStatusSchema = Schema.Union(
 
 export const ExportAnalyticsDataInput = Schema.Struct({
 	analytics: Schema.Any,
-	format: Schema.Union(Schema.Literal("csv"), Schema.Literal("json"), Schema.Literal("prepost")),
+	format: Schema.Union(
+		Schema.Literal("csv"),
+		Schema.Literal("json"),
+		Schema.Literal("prepost"),
+		Schema.Literal("anonymous"),
+	),
 });
 
 export type ExportAnalyticsDataInput = typeof ExportAnalyticsDataInput.Type;

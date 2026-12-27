@@ -29,6 +29,8 @@ import { useRpcQuery } from "@/hooks/use-rpc-query";
 import { cn } from "@/lib/utils";
 import { AnalyticsRpc } from "@/server/rpc/analytics";
 
+import { ResearchDashboard } from "./research-dashboard";
+
 const chartConfig = {
 	submitted: {
 		label: "Submitted",
@@ -231,6 +233,8 @@ export function MetricsContent({ assignmentId }: MetricsContentProps) {
 					<p className="text-sm text-muted-foreground">{metrics.data.assignment.title}</p>
 				</div>
 			</div>
+
+			<ResearchDashboard analytics={metrics.data} />
 
 			<div className="grid grid-cols-2 md:grid-cols-4 gap-3">
 				<StatCard title="Concept Map Attempts" value={metrics.conceptMapStats.total} />

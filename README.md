@@ -111,7 +111,13 @@ attempt: when a learner has several attempts, the same pre/post/delayed/
 questionnaire/TAM results repeat on each attempt row so the file can be
 analyzed per attempt without extra joins. The Static Analyzer toolbar also
 exports a one-row-per-student pre/post gain CSV with raw gain, Hake normalized
-gain, delayed gain, segmentation, and participant completeness.
+gain, delayed gain, segmentation, and participant completeness. The Metrics
+page adds a Research Dashboard comparing Control vs Experiment: average
+pre-test/post-test scores, raw gain and normalized gain distributions,
+reconstruction score per segmentation, average durations, and participant
+completeness counts. Its **Export Anonymous Dataset** action downloads one row
+per participant without names, emails, student IDs, or user IDs, using
+sequential participant codes instead.
 
 ---
 
