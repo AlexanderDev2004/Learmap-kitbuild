@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
 	index,
 	integer,
+	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -136,6 +137,13 @@ export const assignments = sqliteTable(
 			.default("pinned"),
 		// Whether the control condition (whole Kit, no segment bar) is offered.
 		allowFullMap: integer("allow_full_map", { mode: "boolean" }).notNull().default(true),
+		// Per-study-group segmentation design: when both groups are mapped,
+		// each group builds the concept map through its own configuration and
+		// no chooser is shown. Null keeps the legacy offer above.
+		groupConfigIds: text("group_config_ids", { mode: "json" }).$type<{
+			experiment?: string | null;
+			control?: string | null;
+		}>(),
 		createdBy: text("created_by").notNull(),
 		...timestamps,
 	},
@@ -532,10 +540,29 @@ export const questions = sqliteTable(
 	(table) => [index("questions_formId_idx").on(table.formId)],
 );
 
+// Frozen at the first research pre-test, independently of later profile edits.
+export const studyParticipants = sqliteTable(
+	"study_participants",
+	{
+		assignmentId: text("assignment_id")
+			.notNull()
+			.references(() => assignments.id, { onDelete: "cascade" }),
+		userId: text("user_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		studyGroup: text("study_group", { enum: ["experiment", "control"] }).notNull(),
+		segmentConfigId: text("segment_config_id").notNull(),
+		segmentConfigName: text("segment_config_name").notNull(),
+		startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+	},
+	(table) => [primaryKey({ columns: [table.assignmentId, table.userId] })],
+);
+
 export const formResponses = sqliteTable(
 	"form_responses",
 	{
 		id: text("id").primaryKey(),
+		assignmentId: text("assignment_id").references(() => assignments.id),
 		formId: text("form_id")
 			.notNull()
 			.references(() => forms.id, { onDelete: "cascade" }),

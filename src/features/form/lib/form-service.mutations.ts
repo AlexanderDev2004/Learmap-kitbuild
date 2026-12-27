@@ -1,9 +1,17 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { validateResearchSegmentation } from "@/features/assignment/lib/research-segmentation";
+import { readGroupConfigMap } from "@/lib/study-group-config";
 import { randomString } from "@/lib/utils";
 import { Database } from "@/server/db/client";
-import { formProgress, formResponses, forms, questions } from "@/server/db/schema/app-schema";
+import {
+	formProgress,
+	formResponses,
+	forms,
+	learnerMaps,
+	questions,
+} from "@/server/db/schema/app-schema";
 
 import {
 	CreateFormInput,
@@ -309,11 +317,45 @@ export const submitFormResponse = Effect.fn("submitFormResponse")(function* (
 		});
 	}
 
+	// The client cannot choose a task to attach an answer to. A shared
+	// legacy form can only be attributed when membership resolves it uniquely.
+	const accessible = formAccessScope.accessibleAssignmentRows;
+	if (accessible.length > 1) return yield* new FormNotAccessibleError({ formId: data.formId });
+	const assignment = accessible[0];
+	if (assignment?.groupConfigIds) {
+		if (assignment.preTestFormId === data.formId) {
+			const mapping = readGroupConfigMap(assignment.groupConfigIds);
+			if (
+				!formAccessScope.studyGroup ||
+				!assignment.goalMapId ||
+				!mapping ||
+				(yield* validateResearchSegmentation(assignment.goalMapId, mapping))
+			) {
+				return yield* new FormNotAccessibleError({ formId: data.formId });
+			}
+		} else {
+			const submitted = yield* db
+				.select({ id: learnerMaps.id })
+				.from(learnerMaps)
+				.where(
+					and(
+						eq(learnerMaps.assignmentId, assignment.id),
+						eq(learnerMaps.userId, data.userId),
+						eq(learnerMaps.status, "submitted"),
+						isNull(learnerMaps.deletedAt),
+					),
+				)
+				.limit(1);
+			if (!submitted.length)
+				return yield* new FormNotAccessibleError({ formId: data.formId });
+		}
+	}
 	const responseId = randomString();
 	const submittedAt = new Date();
 
 	yield* db.insert(formResponses).values({
 		id: responseId,
+		assignmentId: assignment?.id ?? null,
 		formId: data.formId,
 		userId: data.userId,
 		answers: data.answers,

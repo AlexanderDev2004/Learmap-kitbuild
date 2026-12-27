@@ -152,6 +152,83 @@ describe("exportAnalyticsData", () => {
 		expect(carol?.[8]).toBe("not_started");
 	});
 
+	it("exports one pre/post gain row per student", () => {
+		const alice = mockAnalytics.learners[0];
+		const analytics = {
+			...mockAnalytics,
+			learners: [
+				// A later draft attempt without test scores must not replace the
+				// submitted map score or blank the student's test scores.
+				{
+					...alice,
+					learnerMapId: "lm-1b",
+					attempt: 2,
+					status: "draft" as const,
+					score: 95,
+					preTestScore: null,
+					postTestScore: null,
+				},
+				alice,
+				{ ...mockAnalytics.learners[1], preTestScore: 100, postTestScore: 90 },
+			],
+		};
+		const result = Effect.runSync(exportAnalyticsData({ analytics, format: "prepost" }));
+		expect(result.filename).toMatch(/^KB-PrePost-Gain-[^.]+\.csv$/);
+		const rows = Papa.parse<string[]>(result.data.trim(), { skipEmptyLines: true }).data;
+		const [header, ...body] = rows;
+		const col = (row: string[] | undefined, name: string) => row?.[header.indexOf(name)];
+		expect(body.map((row) => row[0])).toEqual(["u1", "u2", "u3"]);
+
+		const aliceRow = body[0];
+		expect(col(aliceRow, "Segmentation")).toBe("Segmentasi Paragraf");
+		expect(col(aliceRow, "Attempts")).toBe("2");
+		expect(col(aliceRow, "FinalMapScore")).toBe("80");
+		expect(col(aliceRow, "PreTestScore")).toBe("60");
+		expect(col(aliceRow, "PostTestScore")).toBe("100");
+		expect(col(aliceRow, "Gain")).toBe("40");
+		expect(col(aliceRow, "NormalizedGain")).toBe("1");
+		expect(col(aliceRow, "DelayedGain")).toBe("20");
+
+		// A perfect pre-test leaves no room to gain, so normalized gain is blank.
+		const bobRow = body[1];
+		expect(col(bobRow, "Gain")).toBe("-10");
+		expect(col(bobRow, "NormalizedGain")).toBe("");
+		expect(col(bobRow, "Segmentation")).toBe("Summarizing");
+
+		expect(col(body[2], "Status")).toBe("not_started");
+		expect(rows.every((row) => row.length === header.length)).toBe(true);
+	});
+
+	it("normalizes before rounding and never reports a draft as a final score", () => {
+		const analytics = {
+			...mockAnalytics,
+			learners: [
+				{
+					...mockAnalytics.learners[0],
+					status: "draft",
+					preTestScore: 90,
+					postTestScore: 93.333333,
+				},
+				{
+					...mockAnalytics.learners[1],
+					status: "graded",
+					preTestScore: 0,
+					postTestScore: 90,
+				},
+			],
+		};
+		const result = Effect.runSync(exportAnalyticsData({ analytics, format: "prepost" }));
+		const rows = Papa.parse<Record<string, string>>(result.data, { header: true }).data;
+		expect(rows[0]).toMatchObject({
+			Gain: "3.33",
+			NormalizedGain: "0.3333",
+			FinalMapScore: "",
+			ParticipantCompleteness: "missing_map",
+		});
+		expect(rows[1]).toMatchObject({ FinalMapScore: "60", ParticipantCompleteness: "complete" });
+		expect(rows[2].ParticipantCompleteness).toBe("not_started");
+	});
+
 	it("should export as JSON with all sections", () => {
 		const result = Effect.runSync(
 			exportAnalyticsData({ analytics: mockAnalytics, format: "json" }),

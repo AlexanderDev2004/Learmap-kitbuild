@@ -2,15 +2,117 @@ import { Effect, Schema } from "effect";
 import Papa from "papaparse";
 
 import {
+	analyticsParticipants,
+	analyticsRows,
+	type AssignmentAnalytics,
 	conditionForStudyGroup,
+	configurationLabel,
 	ExportAnalyticsDataInput,
 	ExportResultSchema,
 } from "./analytics-service.shared";
+
+const round = (value: number, digits: number) => Number(value.toFixed(digits));
+const value = (v: number | string | null | undefined) => String(v ?? "");
+
+/**
+ * One row per student for the pre/post-test comparison: study group, the
+ * segmentation they worked through, both test scores, the raw gain, and
+ * Hake's normalized gain (post - pre) / (100 - pre). Scores are percentages.
+ */
+function buildPrePostGainCsv(analytics: AssignmentAnalytics): string {
+	const header = [
+		"UserID",
+		"StudentID",
+		"UserName",
+		"UserEmail",
+		"AssignmentTitle",
+		"StudyGroup",
+		"Segmentation",
+		"Status",
+		"Attempts",
+		"FinalMapScore",
+		"PreTestRaw",
+		"PreTestTotal",
+		"PreTestScore",
+		"PostTestRaw",
+		"PostTestTotal",
+		"PostTestScore",
+		"Gain",
+		"NormalizedGain",
+		"DelayedPostTestScore",
+		"DelayedGain",
+		"ParticipantCompleteness",
+		"SegmentConfigID",
+		"DelayedPostTestRaw",
+		"DelayedPostTestTotal",
+	];
+	const rows: string[][] = [header];
+	for (const {
+		learner,
+		attempts,
+		final,
+		latest,
+		pre,
+		post,
+		delayed,
+		completeness,
+		noMapStatus,
+	} of analyticsParticipants(analytics)) {
+		const map = final ?? latest;
+		const before = pre.preTestScore;
+		const after = post.postTestScore;
+		const followup = delayed.delayedPostTestScore;
+		const gain = before != null && after != null ? after - before : null;
+		const normalizedGain =
+			gain !== null && before != null && before < 100
+				? round(gain / (100 - before), 4)
+				: null;
+		rows.push([
+			learner.userId,
+			value(learner.studentId),
+			learner.userName,
+			learner.userEmail,
+			analytics.assignment.title,
+			value(learner.studyGroup),
+			learner.condition === "summarizing"
+				? "Summarizing"
+				: map
+					? configurationLabel(map)
+					: value(learner.segmentConfigName),
+			map?.status ?? noMapStatus,
+			String(attempts.length),
+			value(final?.score),
+			value(pre.preTestRaw),
+			value(pre.preTestTotal),
+			value(before),
+			value(post.postTestRaw),
+			value(post.postTestTotal),
+			value(after),
+			value(gain == null ? null : round(gain, 2)),
+			value(normalizedGain),
+			value(followup),
+			value(before != null && followup != null ? round(followup - before, 2) : null),
+			completeness,
+			value((map ?? learner).segmentConfigId),
+			value(delayed.delayedPostTestRaw),
+			value(delayed.delayedPostTestTotal),
+		]);
+	}
+	return Papa.unparse(rows, { header: false });
+}
 
 export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 	input: ExportAnalyticsDataInput,
 ) {
 	const timestamp = new Date().toISOString().replace(/[:.]/g, "").substring(0, 15);
+
+	if (input.format === "prepost") {
+		return yield* Schema.encode(ExportResultSchema)({
+			filename: `KB-PrePost-Gain-${timestamp}.csv`,
+			data: buildPrePostGainCsv(input.analytics),
+			contentType: "text/csv",
+		});
+	}
 
 	if (input.format === "csv") {
 		const csvHeader = [
@@ -23,6 +125,7 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 			"Condition",
 			"LearnerMapID",
 			"Status",
+			"ParticipantCompleteness",
 			"Attempt",
 			"Score",
 			"Correct",
@@ -59,16 +162,11 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 
 		// One row per attempt: study group, condition, configuration, map
 		// diagnosis, and form results travel together so the file can be
-		// analyzed directly in Excel/R/SPSS. Targeted students who never
-		// started still get one placeholder row.
-		const value = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
-		const analytics = input.analytics as {
-			assignment: { title: string };
-			learners: Array<Record<string, unknown>>;
-			notStartedLearners?: Array<Record<string, unknown>> | null;
-		};
-
-		for (const learner of analytics.learners) {
+		// analyzed directly in Excel/R/SPSS, even without a map.
+		const analytics: AssignmentAnalytics = input.analytics;
+		for (const { learner, map, status, completeness, pre, post, delayed } of analyticsRows(
+			analytics,
+		)) {
 			csvData.push([
 				value(learner.userId),
 				value(learner.userEmail),
@@ -76,61 +174,41 @@ export const exportAnalyticsData = Effect.fn("exportAnalyticsData")(function* (
 				value(learner.studentId),
 				value(analytics.assignment.title),
 				value(learner.studyGroup),
-				value(learner.condition),
-				value(learner.learnerMapId),
-				value(learner.status),
-				value(learner.attempt),
-				value(learner.score),
-				value(learner.correct),
-				value(learner.missing),
-				value(learner.excessive),
-				value(learner.totalGoalPropositions),
-				learner.submittedAt ? new Date(learner.submittedAt as number).toISOString() : "",
-				learner.configChosenAt
-					? new Date(learner.configChosenAt as number).toISOString()
-					: "",
-				value(learner.mapBuildDurationSeconds),
-				value(learner.preTestRaw),
-				value(learner.preTestTotal),
-				value(learner.preTestScore),
-				value(learner.preTestDurationSeconds),
-				value(learner.postTestRaw),
-				value(learner.postTestTotal),
-				value(learner.postTestScore),
-				value(learner.postTestDurationSeconds),
-				value(learner.delayedPostTestRaw),
-				value(learner.delayedPostTestTotal),
-				value(learner.delayedPostTestScore),
-				value(learner.delayedPostTestDurationSeconds),
+				learner.condition ?? conditionForStudyGroup(learner.studyGroup),
+				value(map?.learnerMapId),
+				status,
+				completeness,
+				value(map?.attempt),
+				status === "draft" ? "" : value(map?.score),
+				value(map?.correct),
+				value(map?.missing),
+				value(map?.excessive),
+				value(map?.totalGoalPropositions),
+				map?.submittedAt ? new Date(map.submittedAt).toISOString() : "",
+				map?.configChosenAt ? new Date(map.configChosenAt).toISOString() : "",
+				value(map?.mapBuildDurationSeconds),
+				value(pre.preTestRaw),
+				value(pre.preTestTotal),
+				value(pre.preTestScore),
+				value(pre.preTestDurationSeconds),
+				value(post.postTestRaw),
+				value(post.postTestTotal),
+				value(post.postTestScore),
+				value(post.postTestDurationSeconds),
+				value(delayed.delayedPostTestRaw),
+				value(delayed.delayedPostTestTotal),
+				value(delayed.delayedPostTestScore),
+				value(delayed.delayedPostTestDurationSeconds),
 				value(learner.questionnaireMean),
 				value(learner.questionnaireLikertCount),
 				value(learner.tamMean),
 				value(learner.tamPuMean),
 				value(learner.tamPeouMean),
-				value(learner.segmentConfigId),
-				value(
-					learner.segmentConfigName ??
-						(learner.configSelection === "full" ? "Full" : "Unrecorded (legacy)"),
-				),
-				value(learner.configSelection),
-				value(learner.segmentsVisited),
-				value(learner.segmentTimeSeconds),
-			]);
-		}
-
-		for (const learner of analytics.notStartedLearners ?? []) {
-			const studyGroup = value(learner.studyGroup);
-			csvData.push([
-				value(learner.userId),
-				value(learner.userEmail),
-				value(learner.userName),
-				value(learner.studentId),
-				value(analytics.assignment.title),
-				studyGroup,
-				conditionForStudyGroup(studyGroup),
-				"",
-				"not_started",
-				...Array.from({ length: csvHeader.length - 9 }, () => ""),
+				value((map ?? learner).segmentConfigId),
+				map ? configurationLabel(map) : value(learner.segmentConfigName),
+				value(map?.configSelection),
+				value(map?.segmentsVisited),
+				value(map?.segmentTimeSeconds),
 			]);
 		}
 

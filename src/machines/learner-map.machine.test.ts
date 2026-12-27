@@ -28,6 +28,7 @@ function mockAssignment(overrides?: Partial<AssignmentSummaryData>): AssignmentS
 		},
 		materialText: null,
 		studyGroup: null,
+		condition: null,
 		...overrides,
 	};
 }

@@ -1,5 +1,6 @@
 import { Data, Schema } from "effect";
 
+import { GroupConfigMapSchema, type GroupConfigMap } from "@/lib/study-group-config";
 import { NonEmpty } from "@/lib/validation-schemas";
 
 export const CreateAssignmentInput = Schema.Struct({
@@ -15,6 +16,9 @@ export const CreateAssignmentInput = Schema.Struct({
 	configPolicy: Schema.Literal("pinned", "student-choice"),
 	// Whether the control condition (whole Kit, no segment bar) is offered.
 	allowFullMap: Schema.Boolean,
+	// Optional per-study-group mapping: both groups build the map through the
+	// configuration mapped to them, ignoring the offer above.
+	groupConfigIds: Schema.optionalWith(GroupConfigMapSchema, { nullable: true }),
 	layout: Schema.optionalWith(Schema.Literal("preset", "random"), {
 		default: () => "random" as const,
 	}),
@@ -60,6 +64,16 @@ export const UpdateAssignmentFormsInput = Schema.Struct({
 
 export type UpdateAssignmentFormsInput = typeof UpdateAssignmentFormsInput.Type;
 
+export const UpdateAssignmentSegmentationInput = Schema.Struct({
+	id: NonEmpty("Assignment ID"),
+	allowedConfigIds: Schema.Array(NonEmpty("Configuration ID")),
+	configPolicy: Schema.Literal("pinned", "student-choice"),
+	allowFullMap: Schema.Boolean,
+	groupConfigIds: Schema.optionalWith(GroupConfigMapSchema, { nullable: true }),
+});
+
+export type UpdateAssignmentSegmentationInput = typeof UpdateAssignmentSegmentationInput.Type;
+
 export class AssignmentNotFoundError extends Data.TaggedError("AssignmentNotFoundError")<{
 	readonly assignmentId: string;
 }> {}
@@ -104,6 +118,30 @@ export function validateAssignmentOffer(
 	}
 	if (offer.policy === "pinned" && offer.configIds.length > 1) {
 		return "A pinned assignment offers exactly one configuration";
+	}
+	return null;
+}
+
+/**
+ * Why a study-group configuration map is invalid, or null when it is valid or
+ * absent. A map must name both groups, use this map's configurations, and give
+ * each group a different design; otherwise the experiment would compare a
+ * design with itself or point at another map.
+ */
+export function validateGroupConfigMap(
+	groupConfigIds: GroupConfigMap | null,
+	offeredConfigIds: readonly string[],
+): string | null {
+	if (!groupConfigIds) return null;
+	const experiment = groupConfigIds.experiment ?? "";
+	const control = groupConfigIds.control ?? "";
+	if (!experiment || !control) {
+		return "Map both study groups to a configuration, or leave both unset";
+	}
+	const foreign = [experiment, control].find((id) => !offeredConfigIds.includes(id));
+	if (foreign) return `Configuration ${foreign} does not belong to this Goal Map`;
+	if (experiment === control) {
+		return "Experiment and control must use different configurations";
 	}
 	return null;
 }

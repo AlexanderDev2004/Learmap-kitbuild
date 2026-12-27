@@ -6,6 +6,7 @@ import {
 	PropositionTripleSchema,
 } from "@/features/learner-map/lib/comparator";
 import { GoalMapNotFoundError } from "@/lib/errors";
+import { groupConfigForStudyGroup } from "@/lib/study-group-config";
 import { NonEmpty } from "@/lib/validation-schemas";
 
 export const GetAnalyticsForAssignmentInput = Schema.Struct({
@@ -40,7 +41,7 @@ export const MapStatusSchema = Schema.Union(
 
 export const ExportAnalyticsDataInput = Schema.Struct({
 	analytics: Schema.Any,
-	format: Schema.Union(Schema.Literal("csv"), Schema.Literal("json")),
+	format: Schema.Union(Schema.Literal("csv"), Schema.Literal("json"), Schema.Literal("prepost")),
 });
 
 export type ExportAnalyticsDataInput = typeof ExportAnalyticsDataInput.Type;
@@ -72,6 +73,9 @@ export const TeacherAssignmentSchema = Schema.Struct({
 	avgScore: Schema.optional(Schema.Number),
 	createdAt: Schema.Number,
 	dueAt: Schema.NullOr(Schema.Number),
+	requiredTests: Schema.optional(
+		Schema.Array(Schema.Literal("pre_test", "post_test", "delayed_test")),
+	),
 });
 
 export type TeacherAssignment = typeof TeacherAssignmentSchema.Type;
@@ -160,8 +164,16 @@ export function scoreToPercent(score: number | null): number | null {
 	return Math.round(score * 10000) / 100;
 }
 
-/** Study group maps to the experimental condition used in thesis tables. */
-export function conditionForStudyGroup(studyGroup: string | null | undefined): string {
+/**
+ * Study group maps to the experimental condition used in thesis tables. An
+ * assignment that maps a group to a segmentation configuration makes both
+ * groups build the concept map.
+ */
+export function conditionForStudyGroup(
+	studyGroup: string | null | undefined,
+	groupConfigIds?: unknown,
+): "concept_map" | "summarizing" | "" {
+	if (groupConfigForStudyGroup(groupConfigIds, studyGroup)) return "concept_map";
 	if (studyGroup === "experiment") return "concept_map";
 	if (studyGroup === "control") return "summarizing";
 	return "";
@@ -265,10 +277,10 @@ export function summarizeLearnersByConfiguration(
 			scored: 0,
 		};
 		entry.row.learners += 1;
-		if (learner.status === "submitted") entry.row.submitted += 1;
+		if (learner.status !== "draft") entry.row.submitted += 1;
 		entry.row.segmentsVisited += learner.segmentsVisited;
 		entry.row.segmentTimeSeconds += learner.segmentTimeSeconds ?? 0;
-		if (learner.score !== null) {
+		if (learner.status !== "draft" && learner.score !== null) {
 			entry.scoreSum += learner.score;
 			entry.scored += 1;
 			entry.row.avgScore = entry.scoreSum / entry.scored;
@@ -304,15 +316,48 @@ export const AssignmentSummarySchema = Schema.Struct({
 	lowestScore: Schema.NullOr(Schema.Number),
 });
 
-export const NotStartedLearnerSchema = Schema.Struct({
-	userId: Schema.String,
-	userName: Schema.String,
-	userEmail: Schema.String,
-	studentId: Schema.NullOr(Schema.String),
-	studyGroup: Schema.optional(
-		Schema.NullOr(Schema.Union(Schema.Literal("experiment"), Schema.Literal("control"))),
+export const NotStartedLearnerSchema = Schema.extend(
+	Schema.partial(
+		LearnerAnalyticsSchema.pick(
+			"preTestRaw",
+			"preTestTotal",
+			"preTestScore",
+			"preTestDurationSeconds",
+			"postTestRaw",
+			"postTestTotal",
+			"postTestScore",
+			"postTestDurationSeconds",
+			"delayedPostTestRaw",
+			"delayedPostTestTotal",
+			"delayedPostTestScore",
+			"delayedPostTestDurationSeconds",
+			"questionnaireMean",
+			"questionnaireLikertCount",
+			"tamMean",
+			"tamPuMean",
+			"tamPeouMean",
+			"segmentConfigId",
+			"segmentConfigName",
+		),
 	),
-});
+	Schema.Struct({
+		hasParticipation: Schema.optional(Schema.Boolean),
+		userId: Schema.String,
+		userName: Schema.String,
+		userEmail: Schema.String,
+		studentId: Schema.NullOr(Schema.String),
+		studyGroup: Schema.optional(
+			Schema.NullOr(Schema.Union(Schema.Literal("experiment"), Schema.Literal("control"))),
+		),
+		condition: Schema.optional(
+			Schema.Union(
+				Schema.Literal("concept_map"),
+				Schema.Literal("summarizing"),
+				Schema.Literal(""),
+			),
+		),
+	}),
+);
 
 export type NotStartedLearner = typeof NotStartedLearnerSchema.Type;
 
@@ -320,13 +365,83 @@ export const AssignmentAnalyticsSchema = Schema.Struct({
 	assignment: TeacherAssignmentSchema,
 	goalMap: GoalMapSchema,
 	learners: Schema.Array(LearnerAnalyticsSchema),
-	// Targeted students without any learner map row (never started). Kept
-	// separate so every export can cover the full participant list.
+	// Historical field name: no map does not mean no form participation.
 	notStartedLearners: Schema.optional(Schema.Array(NotStartedLearnerSchema)),
 	summary: AssignmentSummarySchema,
 });
 
 export type AssignmentAnalytics = typeof AssignmentAnalyticsSchema.Type;
+
+/** One participant outcome across all attempts, including learners with forms only. */
+export function analyticsParticipants(data: AssignmentAnalytics) {
+	const byUser = new Map<string, LearnerAnalytics[]>();
+	for (const map of data.learners) {
+		const attempts = byUser.get(map.userId) ?? [];
+		attempts.push(map);
+		byUser.set(map.userId, attempts);
+	}
+	const overdue = data.assignment.dueAt != null && Date.now() > data.assignment.dueAt;
+	const required = data.assignment.requiredTests ?? ["pre_test", "post_test"];
+	const participants = [
+		...Array.from(byUser.values(), (attempts) => attempts[0]),
+		...(data.notStartedLearners ?? []),
+	];
+	return participants.map((participant) => {
+		const attempts = byUser.get(participant.userId) ?? [];
+		const sorted = [...attempts].sort((a, b) => b.attempt - a.attempt);
+		const final = sorted.find((map) => map.status !== "draft");
+		// Responses belong to the participant. Older exports may only carry
+		// them on an earlier attempt, even when a newer draft exists.
+		const results = sorted.length ? sorted : [participant];
+		const learner = results[0];
+		const pre = results.find((row) => row.preTestScore != null) ?? learner;
+		const post = results.find((row) => row.postTestScore != null) ?? learner;
+		const delayed = results.find((row) => row.delayedPostTestScore != null) ?? learner;
+		const started =
+			attempts.length > 0 ||
+			("hasParticipation" in participant && participant.hasParticipation) ||
+			[
+				pre.preTestScore,
+				post.postTestScore,
+				delayed.delayedPostTestScore,
+				learner.questionnaireMean,
+				learner.tamMean,
+			].some((value) => value != null);
+		const missing = [];
+		if (!final) missing.push("missing_map");
+		if (required.includes("pre_test") && pre.preTestScore == null)
+			missing.push("missing_pre_test");
+		if (required.includes("post_test") && post.postTestScore == null)
+			missing.push("missing_post_test");
+		if (required.includes("delayed_test") && delayed.delayedPostTestScore == null)
+			missing.push("missing_delayed_test");
+		if (overdue && started && missing.some((item) => item !== "missing_delayed_test"))
+			missing.push("possible_dropout");
+		const completeness = !started ? "not_started" : missing.join("; ") || "complete";
+		return {
+			learner,
+			attempts,
+			final,
+			latest: sorted.at(0),
+			pre,
+			post,
+			delayed,
+			completeness,
+			noMapStatus: started ? "no_map" : "not_started",
+		};
+	});
+}
+
+export function analyticsRows(data: AssignmentAnalytics) {
+	return analyticsParticipants(data).flatMap((participant) => {
+		const maps = participant.attempts.length ? participant.attempts : [null];
+		return maps.map((map) => ({
+			...participant,
+			map,
+			status: map?.status ?? participant.noMapStatus,
+		}));
+	});
+}
 
 export const LearnerMapSchema = Schema.Struct({
 	id: Schema.String,

@@ -52,7 +52,7 @@ export function AnalyticsToolbar({
 	);
 
 	const handleExport = useCallback(
-		(format: "csv" | "json") => {
+		(format: "csv" | "json" | "prepost") => {
 			if (!selectedAssignmentId || !analyticsData) return;
 			exportMutation.mutate({ analytics: analyticsData, format });
 		},
@@ -114,6 +114,17 @@ export function AnalyticsToolbar({
 					>
 						<Download className="size-4" />
 						<span className="hidden sm:inline">Export JSON</span>
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						className="h-8 gap-1"
+						onClick={() => handleExport("prepost")}
+						disabled={!selectedAssignmentId || exportMutation.isPending}
+						title="One row per student: pre-test, post-test, gain, and normalized gain"
+					>
+						<Download className="size-4" />
+						<span className="hidden sm:inline">Export Pre/Post Gain</span>
 					</Button>
 
 					<ToolbarButton

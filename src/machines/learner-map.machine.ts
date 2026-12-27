@@ -37,6 +37,7 @@ export interface AssignmentSummaryData {
 	kit: { id: string; nodes: readonly unknown[]; edges: readonly unknown[] };
 	materialText: string | null;
 	studyGroup: string | null;
+	condition: Condition;
 }
 
 export type LearnerMapEvent =

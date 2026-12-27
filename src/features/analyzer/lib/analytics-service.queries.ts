@@ -1,8 +1,8 @@
-import { and, asc, avg, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { isCorrectMcqAnswer } from "@/features/form/lib/form-scoring";
-import { QuestionOptions } from "@/features/form/lib/form-service.shared";
+import { QuestionOptions, uniqueFormAssignments } from "@/features/form/lib/form-service.shared";
 import {
 	classifyEdges,
 	compareMaps,
@@ -24,11 +24,13 @@ import {
 	questions,
 	segmentActivity,
 	segmentConfigs,
+	studyParticipants,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, user } from "@/server/db/schema/auth-schema";
 
 import {
 	AssignmentNotFoundError,
+	conditionForStudyGroup,
 	GetAnalyticsForAssignmentInput,
 	GetLearnerMapForAnalyticsInput,
 	GetLearnerSummaryTextInput,
@@ -73,7 +75,11 @@ export const getTeacherAssignments = Effect.fn("getTeacherAssignments")(function
 		.leftJoin(kits, and(eq(assignments.kitId, kits.id), isNull(kits.deletedAt)))
 		.leftJoin(
 			learnerMaps,
-			and(eq(learnerMaps.assignmentId, assignments.id), isNull(learnerMaps.deletedAt)),
+			and(
+				eq(learnerMaps.assignmentId, assignments.id),
+				isNull(learnerMaps.deletedAt),
+				inArray(learnerMaps.status, ["submitted", "graded"]),
+			),
 		)
 		.leftJoin(diagnoses, eq(diagnoses.learnerMapId, learnerMaps.id))
 		.where(
@@ -118,6 +124,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
 			questionnaireFormId: assignments.questionnaireFormId,
 			tamFormId: assignments.tamFormId,
+			groupConfigIds: assignments.groupConfigIds,
 			createdAt: assignments.createdAt,
 			dueAt: assignments.dueAt,
 		})
@@ -263,6 +270,11 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 		// attributable even after a teacher retires the design.
 		.where(eq(segmentConfigs.goalMapId, assignment.goalMapId));
 	const segmentConfigNameById = new Map(segmentConfigRows.map((row) => [row.id, row.name]));
+	const participants = yield* db
+		.select()
+		.from(studyParticipants)
+		.where(eq(studyParticipants.assignmentId, assignment.id));
+	const snapshots = new Map(participants.map((row) => [row.userId, row]));
 
 	const linkedFormIds = [
 		assignment.preTestFormId,
@@ -313,6 +325,8 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 				.where(and(inArray(questions.formId, scoredFormIds), isNull(questions.deletedAt)))
 				.orderBy(asc(questions.orderIndex))
 		: [];
+	const uniqueAssignments = yield* uniqueFormAssignments(scoredFormIds);
+	const legacyFormIds = scoredFormIds.filter((id) => uniqueAssignments.get(id) === assignment.id);
 	const responseRows = scoredFormIds.length
 		? yield* db
 				.select({
@@ -325,6 +339,13 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 				.where(
 					and(
 						inArray(formResponses.formId, scoredFormIds),
+						or(
+							eq(formResponses.assignmentId, assignment.id),
+							and(
+								isNull(formResponses.assignmentId),
+								inArray(formResponses.formId, legacyFormIds),
+							),
+						),
 						isNull(formResponses.deletedAt),
 					),
 				)
@@ -400,17 +421,40 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			});
 		});
 
+	const formResults = (studentId: string) =>
+		Effect.gen(function* () {
+			const [preTest, postTest, delayedPostTest, questionnaireSummary, tamSummary] =
+				yield* Effect.all([
+					scoreTestResponse(assignment.preTestFormId, studentId),
+					scoreTestResponse(assignment.postTestFormId, studentId),
+					scoreTestResponse(assignment.delayedPostTestFormId, studentId),
+					scoreLikertResponse(questionnaireForm?.id ?? null, studentId, false),
+					scoreLikertResponse(tamForm?.id ?? null, studentId, true),
+				]);
+			return {
+				preTestRaw: preTest?.raw ?? null,
+				preTestTotal: preTest?.total ?? null,
+				preTestScore: preTest?.score ?? null,
+				preTestDurationSeconds: preTest?.durationSeconds ?? null,
+				postTestRaw: postTest?.raw ?? null,
+				postTestTotal: postTest?.total ?? null,
+				postTestScore: postTest?.score ?? null,
+				postTestDurationSeconds: postTest?.durationSeconds ?? null,
+				delayedPostTestRaw: delayedPostTest?.raw ?? null,
+				delayedPostTestTotal: delayedPostTest?.total ?? null,
+				delayedPostTestScore: delayedPostTest?.score ?? null,
+				delayedPostTestDurationSeconds: delayedPostTest?.durationSeconds ?? null,
+				questionnaireMean: questionnaireSummary?.mean ?? null,
+				questionnaireLikertCount: questionnaireSummary?.count ?? null,
+				tamMean: tamSummary?.mean ?? null,
+				tamPuMean: tamSummary?.puMean ?? null,
+				tamPeouMean: tamSummary?.peouMean ?? null,
+			};
+		});
 	const finalLearners = yield* Effect.all(
 		learnerMapsData.map((lm) =>
 			Effect.gen(function* () {
-				const [preTest, postTest, delayedPostTest, questionnaireSummary, tamSummary] =
-					yield* Effect.all([
-						scoreTestResponse(assignment.preTestFormId, lm.userId),
-						scoreTestResponse(assignment.postTestFormId, lm.userId),
-						scoreTestResponse(assignment.delayedPostTestFormId, lm.userId),
-						scoreLikertResponse(questionnaireForm?.id ?? null, lm.userId, false),
-						scoreLikertResponse(tamForm?.id ?? null, lm.userId, true),
-					]);
+				const snapshot = snapshots.get(lm.userId);
 				const diagnosis = diagnosisByLearnerMapId.get(lm.id);
 				let correct = 0;
 				let missing = 0;
@@ -439,8 +483,11 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 							)
 						: null;
 
-				const segmentConfigName = lm.segmentConfigId
-					? (segmentConfigNameById.get(lm.segmentConfigId) ?? null)
+				const segmentConfigId = snapshot?.segmentConfigId ?? lm.segmentConfigId;
+				const segmentConfigName = segmentConfigId
+					? (snapshot?.segmentConfigName ??
+						segmentConfigNameById.get(segmentConfigId) ??
+						null)
 					: lm.configSelection === "full"
 						? "Full"
 						: null;
@@ -448,9 +495,9 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 				// through; a Full attempt has no segments, and legacy attempts
 				// without a recorded design keep their attempt total so they still
 				// appear.
-				const segmentUsage = lm.segmentConfigId
+				const segmentUsage = segmentConfigId
 					? segmentUsageByAttemptConfig.get(
-							attemptConfigKey(lm.userId, lm.attempt, lm.segmentConfigId),
+							attemptConfigKey(lm.userId, lm.attempt, segmentConfigId),
 						)
 					: lm.configSelection === "full"
 						? undefined
@@ -462,20 +509,13 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					userEmail: lm.userEmail,
 					studentId: lm.studentId ?? null,
 					learnerMapId: lm.id,
-					studyGroup:
-						lm.studyGroup === "experiment"
-							? "experiment"
-							: lm.studyGroup === "control"
-								? "control"
-								: undefined,
-					condition:
-						lm.studyGroup === "experiment"
-							? "concept_map"
-							: lm.studyGroup === "control"
-								? "summarizing"
-								: undefined,
+					studyGroup: snapshot?.studyGroup ?? lm.studyGroup ?? undefined,
+					condition: snapshot
+						? "concept_map"
+						: conditionForStudyGroup(lm.studyGroup, assignment.groupConfigIds) ||
+							undefined,
 					status: lm.status,
-					score: scoreToPercent(diagnosis?.score ?? null),
+					score: lm.status === "draft" ? null : scoreToPercent(diagnosis?.score ?? null),
 					attempt: lm.attempt,
 					submittedAt: lm.submittedAt?.getTime() ?? null,
 					mapBuildDurationSeconds,
@@ -483,24 +523,8 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					missing,
 					excessive,
 					totalGoalPropositions,
-					preTestRaw: preTest?.raw ?? null,
-					preTestTotal: preTest?.total ?? null,
-					preTestScore: preTest?.score ?? null,
-					preTestDurationSeconds: preTest?.durationSeconds ?? null,
-					postTestRaw: postTest?.raw ?? null,
-					postTestTotal: postTest?.total ?? null,
-					postTestScore: postTest?.score ?? null,
-					postTestDurationSeconds: postTest?.durationSeconds ?? null,
-					delayedPostTestRaw: delayedPostTest?.raw ?? null,
-					delayedPostTestTotal: delayedPostTest?.total ?? null,
-					delayedPostTestScore: delayedPostTest?.score ?? null,
-					delayedPostTestDurationSeconds: delayedPostTest?.durationSeconds ?? null,
-					questionnaireMean: questionnaireSummary?.mean ?? null,
-					questionnaireLikertCount: questionnaireSummary?.count ?? null,
-					tamMean: tamSummary?.mean ?? null,
-					tamPuMean: tamSummary?.puMean ?? null,
-					tamPeouMean: tamSummary?.peouMean ?? null,
-					segmentConfigId: lm.segmentConfigId,
+					...(yield* formResults(lm.userId)),
+					segmentConfigId,
 					segmentConfigName,
 					configSelection: lm.configSelection,
 					configChosenAt: lm.configChosenAt?.getTime() ?? null,
@@ -514,8 +538,8 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 		{ concurrency: 10 },
 	);
 
-	// Include targeted students who never started (no learner map row) so the
-	// export covers the full participant list, not only those who began.
+	// A participant may have submitted forms but never opened a map, or may
+	// no longer be in the assignment's current target list.
 	const targetRows = yield* db
 		.select({ userId: assignmentTargets.userId, cohortId: assignmentTargets.cohortId })
 		.from(assignmentTargets)
@@ -539,14 +563,17 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					)
 			: [];
 	const startedUserIds = new Set(learnerMapsData.map((lm) => lm.userId));
+	const respondentIds = new Set(responseRows.map((row) => row.userId));
 	const targetUserIds = Array.from(
 		new Set([
+			...snapshots.keys(),
+			...respondentIds,
 			...targetRows.flatMap((t) => (t.userId ? [t.userId] : [])),
 			...cohortUserIds.map((row) => row.userId),
 		]),
 	);
 	const notStartedIds = targetUserIds.filter((id) => !startedUserIds.has(id));
-	const notStartedLearners =
+	const withoutMap =
 		notStartedIds.length > 0
 			? yield* db
 					.select({
@@ -559,6 +586,25 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 					.from(user)
 					.where(and(inArray(user.id, notStartedIds), isNull(user.deletedAt)))
 			: [];
+	const notStartedLearners = yield* Effect.forEach(
+		withoutMap,
+		(row) =>
+			Effect.gen(function* () {
+				const snapshot = snapshots.get(row.userId);
+				return {
+					...row,
+					...(yield* formResults(row.userId)),
+					hasParticipation: !!snapshot || respondentIds.has(row.userId),
+					studyGroup: snapshot?.studyGroup ?? row.studyGroup,
+					condition: snapshot
+						? ("concept_map" as const)
+						: conditionForStudyGroup(row.studyGroup, assignment.groupConfigIds),
+					segmentConfigId: snapshot?.segmentConfigId ?? null,
+					segmentConfigName: snapshot?.segmentConfigName ?? null,
+				};
+			}),
+		{ concurrency: 10 },
+	);
 
 	const scores: number[] = [];
 	for (const l of finalLearners) {
@@ -570,7 +616,7 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 		// student while the score statistics cover every attempt row.
 		totalLearners: new Set(finalLearners.map((l) => l.userId)).size,
 		submittedCount: new Set(
-			finalLearners.filter((l) => l.status === "submitted").map((l) => l.userId),
+			finalLearners.filter((l) => l.status !== "draft").map((l) => l.userId),
 		).size,
 		draftCount: new Set(finalLearners.filter((l) => l.status === "draft").map((l) => l.userId))
 			.size,
@@ -589,6 +635,11 @@ export const getAnalyticsForAssignment = Effect.fn("getAnalyticsForAssignment")(
 			goalMapTitle: goalMap.title,
 			kitId: assignment.kitId,
 			totalSubmissions: summary.submittedCount,
+			requiredTests: [
+				...(assignment.preTestFormId ? ["pre_test" as const] : []),
+				...(assignment.postTestFormId ? ["post_test" as const] : []),
+				...(assignment.delayedPostTestFormId ? ["delayed_test" as const] : []),
+			],
 			createdAt: assignment.createdAt?.getTime() ?? 0,
 			dueAt: assignment.dueAt?.getTime() ?? null,
 		},

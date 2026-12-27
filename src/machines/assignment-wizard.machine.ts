@@ -9,6 +9,7 @@ export type WizardFields = {
 		allowedConfigIds: string[];
 		configPolicy: ConfigPolicy;
 		allowFullMap: boolean;
+		groupConfigIds: { experiment: string; control: string };
 		startDate: string;
 		endDate: string;
 	};
@@ -29,6 +30,7 @@ export type WizardEvent =
 	| { type: "SET_BASIC"; field: keyof WizardFields["basic"]; value: string }
 	| { type: "SET_CONFIG"; field: "goalMapId" | "startDate" | "endDate"; value: string }
 	| { type: "TOGGLE_CONFIG"; configId: string }
+	| { type: "SET_GROUP_CONFIG"; group: "experiment" | "control"; configId: string }
 	| { type: "SET_CONFIG_POLICY"; policy: ConfigPolicy }
 	| { type: "SET_ALLOW_FULL"; allowFullMap: boolean }
 	| {
@@ -51,6 +53,7 @@ const initialFields: WizardFields = {
 		allowedConfigIds: [],
 		configPolicy: "pinned",
 		allowFullMap: true,
+		groupConfigIds: { experiment: "", control: "" },
 		startDate: "",
 		endDate: "",
 	},
@@ -87,6 +90,7 @@ export const assignmentWizardMachine = setup({
 						...context.config,
 						goalMapId: event.value,
 						allowedConfigIds: [],
+						groupConfigIds: { experiment: "", control: "" },
 					},
 				};
 			}
@@ -108,6 +112,18 @@ export const assignmentWizardMachine = setup({
 						? selected.filter((id) => id !== event.configId)
 						: [...selected, event.configId];
 			return { config: { ...context.config, allowedConfigIds: next } };
+		}),
+		setGroupConfig: assign(({ context, event }) => {
+			if (event.type !== "SET_GROUP_CONFIG") return {};
+			return {
+				config: {
+					...context.config,
+					groupConfigIds: {
+						...context.config.groupConfigIds,
+						[event.group]: event.configId,
+					},
+				},
+			};
 		}),
 		setConfigPolicy: assign(({ context, event }) => {
 			if (event.type !== "SET_CONFIG_POLICY") return {};
@@ -176,16 +192,27 @@ export const assignmentWizardMachine = setup({
 			switch (context.currentStep) {
 				case 0:
 					return context.basic.title.trim().length > 0;
-				case 1:
+				case 1: {
+					const { experiment, control } = context.config.groupConfigIds;
+					const hasAnyMapping = experiment.length > 0 || control.length > 0;
+					const mappedValid =
+						experiment.length > 0 && control.length > 0 && experiment !== control;
+					const offerValid =
+						context.config.allowedConfigIds.length > 0 || context.config.allowFullMap;
+					const policyValid =
+						context.config.configPolicy === "student-choice" ||
+						context.config.allowedConfigIds.length <= 1;
 					return (
 						context.config.goalMapId.length > 0 &&
-						(context.config.allowedConfigIds.length > 0 ||
-							context.config.allowFullMap) &&
-						(context.config.configPolicy === "student-choice" ||
-							context.config.allowedConfigIds.length <= 1)
+						(mappedValid || (!hasAnyMapping && offerValid && policyValid))
 					);
+				}
 				case 2:
-					return context.procedure.preTestFormId.length > 0;
+					return (
+						context.procedure.preTestFormId.length > 0 &&
+						(!context.config.groupConfigIds.experiment ||
+							context.procedure.postTestFormId.length > 0)
+					);
 				case 3:
 					return (
 						context.assignment.selectedCohorts.length > 0 ||
@@ -217,6 +244,7 @@ export const assignmentWizardMachine = setup({
 				BACK: { target: "basicInfo" },
 				SET_CONFIG: { actions: "assignConfig" },
 				TOGGLE_CONFIG: { actions: "toggleConfig" },
+				SET_GROUP_CONFIG: { actions: "setGroupConfig" },
 				SET_CONFIG_POLICY: { actions: "setConfigPolicy" },
 				SET_ALLOW_FULL: { actions: "setAllowFull" },
 				RESET: { target: "basicInfo", actions: "resetFields" },

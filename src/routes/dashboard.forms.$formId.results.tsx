@@ -5,7 +5,6 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { conditionForStudyGroup } from "@/features/analyzer/lib/analytics-service.shared";
 import { Guard } from "@/features/auth/components/Guard";
 import { AggregatedResponses } from "@/features/form/components/aggregated-responses";
 import { IndividualResponsesTable } from "@/features/form/components/individual-responses-table";
@@ -166,8 +165,10 @@ function generateCsv(
 		"Student Name",
 		"Student ID",
 		"Email",
+		"Assignment ID",
 		"Study Group",
 		"Condition",
+		"Segmentation",
 		"Submitted At",
 		"Time Spent (seconds)",
 		"Score (%)",
@@ -188,8 +189,10 @@ function generateCsv(
 			response.user.name ?? "",
 			response.user.studentId ?? "",
 			response.user.email ?? "",
+			response.assignmentId ?? "",
 			response.user.studyGroup ?? "",
-			conditionForStudyGroup(response.user.studyGroup),
+			response.user.condition ?? "",
+			response.user.segmentation ?? "",
 			submittedAt,
 			response.timeSpentSeconds?.toString() ?? "",
 			scorePercent,

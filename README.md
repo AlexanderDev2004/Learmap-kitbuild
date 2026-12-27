@@ -69,6 +69,18 @@ Grounded in segmentation theory (Schneider et al., 2021), which applies Mayer's 
 
 The two models above are the thesis presets. More generally, a goal map can hold several named **segment configurations**, each with its own segments and frames. This lets an instructor compare arbitrary groupings (for example `Gmap 1 - Segmentasi 1` vs `Gmap 1 - Segmentasi 2`) without changing the underlying map.
 
+Assignments can map the **experiment** and **control** study groups to two different configurations. When both groups are mapped, both groups build the concept map, each through its mapped configuration, and the student chooser is skipped. Without a group mapping, the legacy offer stays available: the experiment group builds the map and the control group writes a summary.
+
+For a thesis assignment, map one group to a topic design and the other to a
+cumulative depth design. The server validates both configurations against the
+goal map, requires distinct fresh pre/post forms available to both groups, and
+freezes the group and configuration when a student submits the pre-test. After
+that first submission, the mapping, forms, segments, and configuration names
+cannot change; create a new assignment to run another design. Pre-test-only
+students keep their test scores, and Sheet Analytics and the pre/post gain
+export include a participant completeness status (`complete`, `missing_map`,
+`missing_post_test`, `not_started`, or `possible_dropout` after the deadline).
+
 ### Segment labels in the student kit
 
 Student kits show the chosen configuration's segments as numbered pills with
@@ -91,11 +103,15 @@ tests, questionnaire mean, and TAM PU/PEoU means. Sheet Analytics shows the same
 variables in one research sheet with attempt ID, configuration, selection mode,
 dates, and its own CSV export; targeted students who never started keep a row.
 Forms > View Results exports every response (not only the first page) with
-student ID, study group, condition, score, and readable answers. Form responses
-are stored per learner and form, while map attempts are per attempt: when a
-learner has several attempts, the same pre/post/delayed/questionnaire/TAM
-results repeat on each attempt row so the file can be analyzed per attempt
-without extra joins.
+student ID, assignment ID, study group, condition, segmentation, score, and
+readable answers. New responses store the assignment that owns the form; legacy
+responses are attributed only when the form belongs to a single assignment.
+Form responses are stored per learner and form, while map attempts are per
+attempt: when a learner has several attempts, the same pre/post/delayed/
+questionnaire/TAM results repeat on each attempt row so the file can be
+analyzed per attempt without extra joins. The Static Analyzer toolbar also
+exports a one-row-per-student pre/post gain CSV with raw gain, Hake normalized
+gain, delayed gain, segmentation, and participant completeness.
 
 ---
 

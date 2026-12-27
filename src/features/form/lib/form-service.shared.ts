@@ -74,8 +74,36 @@ export function shouldExcludeForm(
 	return form.audience !== studyGroup;
 }
 
+// Include archived assignments: deleting a task cannot make its old answers
+// evidence for a different task that reused the same form.
+export const uniqueFormAssignments = Effect.fn("uniqueFormAssignments")(function* (
+	formIds: readonly string[],
+) {
+	const db = yield* Database;
+	const unique = new Map<string, string>();
+	if (!formIds.length) return unique;
+	const fields = {
+		pre: assignments.preTestFormId,
+		post: assignments.postTestFormId,
+		delayed: assignments.delayedPostTestFormId,
+		survey: assignments.questionnaireFormId,
+		tam: assignments.tamFormId,
+	};
+	const rows = yield* db
+		.select({ id: assignments.id, ...fields })
+		.from(assignments)
+		.where(or(...Object.values(fields).map((field) => inArray(field, formIds))));
+	for (const formId of formIds) {
+		const linked = rows.filter(({ id: _, ...links }) => Object.values(links).includes(formId));
+		if (linked.length === 1) unique.set(formId, linked[0].id);
+	}
+	return unique;
+});
+
 export type AssignmentFormRow = {
 	id: string;
+	goalMapId?: string;
+	groupConfigIds?: typeof assignments.$inferSelect.groupConfigIds;
 	preTestFormId: string | null;
 	postTestFormId: string | null;
 	delayedPostTestFormId: string | null;
@@ -140,6 +168,8 @@ export const resolveFormAccessScope = Effect.fn("resolveFormAccessScope")(functi
 	const linkedAssignmentRows: AssignmentFormRow[] = yield* db
 		.select({
 			id: assignments.id,
+			goalMapId: assignments.goalMapId,
+			groupConfigIds: assignments.groupConfigIds,
 			preTestFormId: assignments.preTestFormId,
 			postTestFormId: assignments.postTestFormId,
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
@@ -501,10 +531,16 @@ export const ResponseUserSchema = Schema.Struct({
 	studyGroup: Schema.NullOr(
 		Schema.Union(Schema.Literal("experiment"), Schema.Literal("control")),
 	),
+	condition: Schema.optional(
+		Schema.NullOr(Schema.Union(Schema.Literal("concept_map"), Schema.Literal("summarizing"))),
+	),
+	/** Name of the segmentation configuration mapped to the learner's group. */
+	segmentation: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 export const FormResponseOutputSchema = Schema.Struct({
 	id: Schema.String,
+	assignmentId: Schema.optional(Schema.NullOr(Schema.String)),
 	formId: Schema.String,
 	userId: Schema.String,
 	answers: Schema.Record({ key: Schema.String, value: Schema.Any }),

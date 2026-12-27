@@ -42,6 +42,7 @@ interface PhaseConfig {
 
 type AssignmentData = {
 	studyGroup: "experiment" | "control" | null;
+	condition?: "concept_map" | "summarizing" | null;
 	preTestFormId: string | null;
 	preTestCompleted: boolean;
 	postTestFormId: string | null;
@@ -145,10 +146,10 @@ function getPhases(
 		if (assignment.status !== "submitted" && !assignment.studyGroup) {
 			return "Kelompok belajarmu belum diatur. Minta guru atau admin mengatur kelompok belajar akunmu untuk membuka Kitbuilding.";
 		}
-		if (assignment.studyGroup === "control") {
+		if (assignment.condition === "summarizing") {
 			return "Write a summary of the reading material in your own words";
 		}
-		if (assignment.studyGroup === "experiment") {
+		if (assignment.condition === "concept_map") {
 			return "Build your concept map by arranging and connecting the provided concepts";
 		}
 		return "Completed activity";

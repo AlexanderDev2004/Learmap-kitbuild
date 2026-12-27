@@ -20,6 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EditFormsDialog } from "@/features/assignment/components/edit-forms-dialog";
+import { EditSegmentationDialog } from "@/features/assignment/components/edit-segmentation-dialog";
 import { EditTargetsDialog } from "@/features/assignment/components/edit-targets-dialog";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +54,12 @@ export interface AssignmentDetailPageProps {
 		allowedConfigs: Array<{ id: string; name: string; segmentCount: number }>;
 		configPolicy: "pinned" | "student-choice";
 		allowFullMap: boolean;
+		studyLocked: boolean;
+		groupConfigIds: { experiment?: string | null; control?: string | null } | null;
+		groupConfigs: {
+			experiment: { id: string; name: string; segmentCount: number } | null;
+			control: { id: string; name: string; segmentCount: number } | null;
+		};
 		startDate: Date | null;
 		dueAt: Date | null;
 		preTestFormId: string | null;
@@ -90,6 +97,10 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 	const queryClient = useQueryClient();
 	const [targetsOpen, setTargetsOpen] = useState(false);
 	const [formsOpen, setFormsOpen] = useState(false);
+	const [segmentationOpen, setSegmentationOpen] = useState(false);
+	const hasGroupMapping = Boolean(
+		assignment.groupConfigIds?.experiment && assignment.groupConfigIds?.control,
+	);
 
 	const formattedStartDate = assignment.startDate
 		? new Date(assignment.startDate).toLocaleDateString()
@@ -120,12 +131,18 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 							{assignment.title}
 						</h1>
 						<Badge variant="secondary">
-							{assignment.configPolicy === "pinned"
-								? "Konfigurasi dipilih guru"
-								: "Siswa memilih konfigurasi"}
+							{hasGroupMapping
+								? "Konfigurasi per kelompok"
+								: assignment.configPolicy === "pinned"
+									? "Konfigurasi dipilih guru"
+									: "Siswa memilih konfigurasi"}
 						</Badge>
 						<Badge variant="outline">
-							{assignment.allowFullMap ? "Full map tersedia" : "Tanpa Full map"}
+							{hasGroupMapping
+								? "Kedua grup mengerjakan peta konsep"
+								: assignment.allowFullMap
+									? "Full map tersedia"
+									: "Tanpa Full map"}
 						</Badge>
 					</div>
 					{assignment.description && (
@@ -288,51 +305,121 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 					</Card>
 
 					<Card>
-						<CardHeader>
-							<CardTitle>Segmentation</CardTitle>
-							<CardDescription>
-								{assignment.configPolicy === "pinned"
-									? "Learners pick a configuration after the pre-test; the teacher's pinned design is listed first."
-									: "Learners pick one of the offered configurations after the pre-test."}
-							</CardDescription>
+						<CardHeader className="flex flex-row items-start justify-between gap-3">
+							<div>
+								<CardTitle>Segmentation</CardTitle>
+								<CardDescription>
+									{assignment.studyLocked
+										? "Pemetaan grup dan formulir terkunci sejak pre-test pertama dikirim."
+										: hasGroupMapping
+											? "Setiap kelompok belajar mengerjakan peta konsep dengan konfigurasi yang dipetakan."
+											: assignment.configPolicy === "pinned"
+												? "Learners pick a configuration after the pre-test; the teacher's pinned design is listed first."
+												: "Learners pick one of the offered configurations after the pre-test."}
+								</CardDescription>
+							</div>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={assignment.studyLocked}
+								onClick={() => setSegmentationOpen(true)}
+							>
+								Edit Segmentation
+							</Button>
 						</CardHeader>
 						<CardContent className="space-y-2">
-							{assignment.allowedConfigs.length === 0 ? (
-								<p className="text-sm text-muted-foreground">
-									No configuration offered — Full Kit-Build only.
-								</p>
-							) : (
-								assignment.allowedConfigs.map((config) => (
-									<div
-										key={config.id}
-										className="flex items-center justify-between gap-3 rounded-lg border p-3"
-									>
+							{hasGroupMapping ? (
+								<>
+									<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
 										<div className="min-w-0">
-											<p className="truncate font-medium">{config.name}</p>
+											<p className="text-sm font-medium">Grup Experiment</p>
+											<p className="truncate font-medium">
+												{assignment.groupConfigs.experiment?.name ??
+													"Konfigurasi tidak ditemukan"}
+											</p>
+											{assignment.groupConfigs.experiment && (
+												<p className="text-sm text-muted-foreground">
+													{
+														assignment.groupConfigs.experiment
+															.segmentCount
+													}{" "}
+													segment
+													{assignment.groupConfigs.experiment
+														.segmentCount === 1
+														? ""
+														: "s"}
+												</p>
+											)}
+										</div>
+										<Badge variant="outline">Pinned</Badge>
+									</div>
+									<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+										<div className="min-w-0">
+											<p className="text-sm font-medium">Grup Control</p>
+											<p className="truncate font-medium">
+												{assignment.groupConfigs.control?.name ??
+													"Konfigurasi tidak ditemukan"}
+											</p>
+											{assignment.groupConfigs.control && (
+												<p className="text-sm text-muted-foreground">
+													{assignment.groupConfigs.control.segmentCount}{" "}
+													segment
+													{assignment.groupConfigs.control
+														.segmentCount === 1
+														? ""
+														: "s"}
+												</p>
+											)}
+										</div>
+										<Badge variant="outline">Pinned</Badge>
+									</div>
+								</>
+							) : (
+								<>
+									{assignment.allowedConfigs.length === 0 ? (
+										<p className="text-sm text-muted-foreground">
+											No configuration offered — Full Kit-Build only.
+										</p>
+									) : (
+										assignment.allowedConfigs.map((config) => (
+											<div
+												key={config.id}
+												className="flex items-center justify-between gap-3 rounded-lg border p-3"
+											>
+												<div className="min-w-0">
+													<p className="truncate font-medium">
+														{config.name}
+													</p>
+													<p className="text-sm text-muted-foreground">
+														{config.segmentCount} segment
+														{config.segmentCount === 1 ? "" : "s"}
+													</p>
+												</div>
+												<Badge variant="outline">
+													{assignment.configPolicy === "pinned"
+														? "Pinned"
+														: "Offered"}
+												</Badge>
+											</div>
+										))
+									)}
+									<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+										<div className="min-w-0">
+											<p className="font-medium">Full Kit-Build</p>
 											<p className="text-sm text-muted-foreground">
-												{config.segmentCount} segment
-												{config.segmentCount === 1 ? "" : "s"}
+												Whole map, no segment bar
 											</p>
 										</div>
-										<Badge variant="outline">
-											{assignment.configPolicy === "pinned"
-												? "Pinned"
-												: "Offered"}
+										<Badge
+											variant={
+												assignment.allowFullMap ? "secondary" : "outline"
+											}
+										>
+											{assignment.allowFullMap ? "Available" : "Not offered"}
 										</Badge>
 									</div>
-								))
+								</>
 							)}
-							<div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-								<div className="min-w-0">
-									<p className="font-medium">Full Kit-Build</p>
-									<p className="text-sm text-muted-foreground">
-										Whole map, no segment bar
-									</p>
-								</div>
-								<Badge variant={assignment.allowFullMap ? "secondary" : "outline"}>
-									{assignment.allowFullMap ? "Available" : "Not offered"}
-								</Badge>
-							</div>
 						</CardContent>
 					</Card>
 				</TabsContent>
@@ -342,9 +429,18 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 						<CardHeader className="flex flex-row items-start justify-between space-y-0">
 							<div>
 								<CardTitle>Associated Forms</CardTitle>
-								<CardDescription>Forms linked to this assignment</CardDescription>
+								<CardDescription>
+									{assignment.studyLocked
+										? "Formulir terkunci sejak pre-test pertama dikirim."
+										: "Forms linked to this assignment"}
+								</CardDescription>
 							</div>
-							<Button variant="outline" size="sm" onClick={() => setFormsOpen(true)}>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={assignment.studyLocked}
+								onClick={() => setFormsOpen(true)}
+							>
 								<FileTextIcon className="size-4 mr-1.5" />
 								{assignment.preTestForm ||
 								assignment.postTestForm ||
@@ -711,6 +807,20 @@ export function AssignmentDetailPage({ assignment }: AssignmentDetailPageProps) 
 				currentQuestionnaireFormId={assignment.questionnaireFormId}
 				currentTamFormId={assignment.tamFormId}
 				currentDelayedPostTestDelayDays={assignment.delayedPostTestDelayDays}
+				onSaved={() => {
+					void queryClient.invalidateQueries({ queryKey: ["assignments"] });
+				}}
+			/>
+
+			<EditSegmentationDialog
+				assignmentId={assignment.id}
+				goalMapId={assignment.goalMapId}
+				open={segmentationOpen}
+				onOpenChange={setSegmentationOpen}
+				currentAllowedConfigIds={assignment.allowedConfigs.map((config) => config.id)}
+				currentConfigPolicy={assignment.configPolicy}
+				currentAllowFullMap={assignment.allowFullMap}
+				currentGroupConfigIds={assignment.groupConfigIds}
 				onSaved={() => {
 					void queryClient.invalidateQueries({ queryKey: ["assignments"] });
 				}}

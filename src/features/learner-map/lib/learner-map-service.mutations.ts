@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
+import { liveGroupConfigForStudyGroup } from "@/lib/study-group-config";
 import { randomString, safeParseJson } from "@/lib/utils";
 import { Database } from "@/server/db/client";
 import {
@@ -72,6 +73,7 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 			allowedConfigIds: assignments.allowedConfigIds,
 			configPolicy: assignments.configPolicy,
 			allowFullMap: assignments.allowFullMap,
+			groupConfigIds: assignments.groupConfigIds,
 		})
 		.from(assignments)
 		.where(and(eq(assignments.id, data.assignmentId), isNull(assignments.deletedAt)))
@@ -126,17 +128,38 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 
 	// Record the treatment this attempt works through as soon as it starts. A
 	// pinned or single-option assignment resolves without asking; a real choice
-	// is recorded by chooseSegmentConfig before the canvas opens.
+	// is recorded by chooseSegmentConfig before the canvas opens. A group-mapped
+	// assignment forces the configuration mapped to the learner's study group.
 	let selectionValues: {
 		segmentConfigId?: string | null;
 		configSelection?: "full" | "pinned" | "chosen";
 		configChosenAt?: Date;
 	} = {};
-	if (!existing?.configSelection) {
+	const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
+	const mappedConfigId = liveGroupConfigForStudyGroup(
+		assignment.groupConfigIds,
+		membership.studyGroup,
+		mapConfigIds,
+	);
+	if (
+		assignment.groupConfigIds &&
+		(!mappedConfigId || membership.participant?.segmentConfigId !== mappedConfigId)
+	) {
+		return yield* new AccessDeniedError({ assignmentId: data.assignmentId });
+	}
+	const needsMappedSelection =
+		mappedConfigId !== null &&
+		(existing?.configSelection !== "pinned" || existing?.segmentConfigId !== mappedConfigId);
+	if (needsMappedSelection) {
+		selectionValues = {
+			segmentConfigId: mappedConfigId,
+			configSelection: "pinned",
+			configChosenAt: new Date(),
+		};
+	} else if (!existing?.configSelection) {
 		const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
 			? assignment.allowedConfigIds
 			: [];
-		const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
 		const offer = effectiveSegmentationOffer(
 			{
 				allowedConfigIds: storedAllowedConfigIds,
@@ -150,6 +173,7 @@ export const saveLearnerMap = Effect.fn("saveLearnerMap")(function* (
 			offeredConfigIds: mapConfigIds,
 			stored: { selection: null, configId: null },
 			preTestRequired: false,
+			groupConfigId: mappedConfigId,
 		});
 		if (resolution.status === "ready") {
 			selectionValues = {
@@ -224,6 +248,7 @@ export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
 			allowedConfigIds: assignments.allowedConfigIds,
 			configPolicy: assignments.configPolicy,
 			allowFullMap: assignments.allowFullMap,
+			groupConfigIds: assignments.groupConfigIds,
 		})
 		.from(assignments)
 		.where(and(eq(assignments.id, input.assignmentId), isNull(assignments.deletedAt)))
@@ -241,10 +266,17 @@ export const chooseSegmentConfig = Effect.fn("chooseSegmentConfig")(function* (
 		});
 	}
 
+	const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
+	if (assignment.groupConfigIds) {
+		return yield* new SegmentChoiceError({
+			message: "Konfigurasi sudah ditentukan oleh kelompok belajarmu.",
+			code: "GROUP_ASSIGNED",
+		});
+	}
+
 	const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
 		? assignment.allowedConfigIds
 		: [];
-	const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
 	const offer = effectiveSegmentationOffer(
 		{
 			allowedConfigIds: storedAllowedConfigIds,
@@ -544,6 +576,7 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 			allowedConfigIds: assignments.allowedConfigIds,
 			configPolicy: assignments.configPolicy,
 			allowFullMap: assignments.allowFullMap,
+			groupConfigIds: assignments.groupConfigIds,
 		})
 		.from(assignments)
 		.where(and(eq(assignments.id, input.assignmentId), isNull(assignments.deletedAt)))
@@ -555,15 +588,41 @@ export const startNewAttempt = Effect.fn("startNewAttempt")(function* (
 
 	let selectionValues: {
 		segmentConfigId: string | null;
-		configSelection: "full" | "chosen" | null;
+		configSelection: "full" | "chosen" | "pinned" | null;
 		configChosenAt: Date | null;
 	} = { segmentConfigId: null, configSelection: null, configChosenAt: null };
 
-	if (input.configId !== undefined) {
+	const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
+	const mappedConfigId = liveGroupConfigForStudyGroup(
+		assignment.groupConfigIds,
+		membership.studyGroup,
+		mapConfigIds,
+	);
+	if (
+		assignment.groupConfigIds &&
+		(!mappedConfigId || membership.participant?.segmentConfigId !== mappedConfigId)
+	) {
+		return yield* new SegmentChoiceError({
+			message: "Konfigurasi penelitian tidak tersedia.",
+			code: "GROUP_ASSIGNED",
+		});
+	}
+	if (mappedConfigId) {
+		if (input.configId !== undefined && input.configId !== mappedConfigId) {
+			return yield* new SegmentChoiceError({
+				message: "Konfigurasi sudah ditentukan oleh kelompok belajarmu.",
+				code: "GROUP_ASSIGNED",
+			});
+		}
+		selectionValues = {
+			segmentConfigId: mappedConfigId,
+			configSelection: "pinned",
+			configChosenAt: new Date(),
+		};
+	} else if (input.configId !== undefined) {
 		const storedAllowedConfigIds = Array.isArray(assignment.allowedConfigIds)
 			? assignment.allowedConfigIds
 			: [];
-		const mapConfigIds = yield* liveMapConfigIds(assignment.goalMapId);
 		const offer = effectiveSegmentationOffer(
 			{
 				allowedConfigIds: storedAllowedConfigIds,
@@ -726,7 +785,11 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 	const db = yield* Database;
 
 	const assignmentRows = yield* db
-		.select({ id: assignments.id, goalMapId: assignments.goalMapId })
+		.select({
+			id: assignments.id,
+			goalMapId: assignments.goalMapId,
+			groupConfigIds: assignments.groupConfigIds,
+		})
 		.from(assignments)
 		.where(and(eq(assignments.id, data.assignmentId), isNull(assignments.deletedAt)))
 		.limit(1);
@@ -737,7 +800,13 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 
 	// Segment timing belongs to the concept-map (experiment) condition; a
 	// control or unassigned learner has no segment bar to log time against.
-	yield* requireAssignmentCondition(userId, data.assignmentId, "concept_map");
+	const { participant } = yield* requireAssignmentCondition(
+		userId,
+		data.assignmentId,
+		"concept_map",
+	);
+	if (assignment.groupConfigIds && !participant)
+		return yield* new AccessDeniedError({ assignmentId: data.assignmentId });
 
 	// The segment must belong to this assignment's goal map: a client could
 	// otherwise log time against another map's segment and skew per-segment
@@ -748,6 +817,7 @@ export const recordSegmentActivity = Effect.fn("recordSegmentActivity")(function
 		.where(
 			and(
 				eq(mapSegments.id, data.segmentId),
+				participant ? eq(mapSegments.configId, participant.segmentConfigId) : undefined,
 				eq(mapSegments.goalMapId, assignment.goalMapId),
 				isNull(mapSegments.deletedAt),
 			),

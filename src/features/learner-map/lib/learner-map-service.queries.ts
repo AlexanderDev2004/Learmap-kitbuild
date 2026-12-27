@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 
 import { PerLinkDiagnosisSchema } from "@/features/analyzer/lib/analytics-service.shared";
 import { withEffectiveNodeIds } from "@/features/goal-map/lib/segment-tree";
+import { liveGroupConfigForStudyGroup } from "@/lib/study-group-config";
 import { parseJson, roundToDecimals, safeParseJson } from "@/lib/utils";
 import { Database } from "@/server/db/client";
 import {
@@ -16,6 +17,7 @@ import {
 	learnerMaps,
 	mapSegments,
 	segmentConfigs,
+	studyParticipants,
 	texts,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, user } from "@/server/db/schema/auth-schema";
@@ -28,6 +30,7 @@ import {
 	GetDiagnosisInput,
 	GetPeerStatsInput,
 	GoalMapNotFoundError,
+	mapStudyGroupToCondition,
 	readCompletedTreatmentCounts,
 	readCompletedTreatmentScores,
 	requireAssignmentMembership,
@@ -59,6 +62,8 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 			delayedPostTestFormId: assignments.delayedPostTestFormId,
 			questionnaireFormId: assignments.questionnaireFormId,
 			tamFormId: assignments.tamFormId,
+			groupConfigIds: assignments.groupConfigIds,
+			participantGroup: studyParticipants.studyGroup,
 			createdAt: assignments.createdAt,
 			goalMapTitle: sql<string | null>`goal_maps.title`.as("goal_map_title"),
 		})
@@ -77,6 +82,13 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 			),
 		)
 		.leftJoin(goalMaps, and(eq(assignments.goalMapId, goalMaps.id), isNull(goalMaps.deletedAt)))
+		.leftJoin(
+			studyParticipants,
+			and(
+				eq(studyParticipants.assignmentId, assignments.id),
+				eq(studyParticipants.userId, userId),
+			),
+		)
 		.where(and(isNull(assignments.deletedAt)))
 		.orderBy(desc(assignments.createdAt));
 
@@ -163,15 +175,15 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 		.from(user)
 		.where(and(eq(user.id, userId), isNull(user.deletedAt)))
 		.limit(1);
-	const studyGroup = userRows[0]?.studyGroup ?? null;
-
 	const uniqueAssignments = new Map(
 		assignmentsData.map((row) => {
+			const studyGroup = row.participantGroup ?? userRows[0]?.studyGroup ?? null;
 			const latestLearnerMap = latestLearnerMapByAssignment.get(row.id);
 			return [
 				row.id,
 				{
 					studyGroup,
+					condition: mapStudyGroupToCondition(studyGroup, row.groupConfigIds),
 					id: row.id,
 					title: row.title,
 					description: row.description,
@@ -227,14 +239,10 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 ) {
 	const db = yield* Database;
 
-	const userRows = yield* db
-		.select({ studyGroup: user.studyGroup })
-		.from(user)
-		.where(and(eq(user.id, userId), isNull(user.deletedAt)))
-		.limit(1);
-	const studyGroup = userRows[0]?.studyGroup ?? null;
-
-	yield* requireAssignmentMembership(userId, input.assignmentId);
+	const { studyGroup, participant } = yield* requireAssignmentMembership(
+		userId,
+		input.assignmentId,
+	);
 
 	const results = yield* db
 		.select({
@@ -255,6 +263,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 				allowedConfigIds: assignments.allowedConfigIds,
 				configPolicy: assignments.configPolicy,
 				allowFullMap: assignments.allowFullMap,
+				groupConfigIds: assignments.groupConfigIds,
 			},
 			kit: {
 				// Alias joined columns: unaliased, kits.id / learner_maps.id both
@@ -393,14 +402,26 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 	const storedAllowedConfigIds = Array.isArray(result.assignment.allowedConfigIds)
 		? result.assignment.allowedConfigIds.filter((id): id is string => typeof id === "string")
 		: [];
-	const offer = effectiveSegmentationOffer(
-		{
-			allowedConfigIds: storedAllowedConfigIds,
-			configPolicy: result.assignment.configPolicy,
-			allowFullMap: result.assignment.allowFullMap,
-		},
-		mapConfigRows.map((row) => row.id),
+	const liveConfigIds = mapConfigRows.map((row) => row.id);
+	const mappedConfigId = liveGroupConfigForStudyGroup(
+		result.assignment.groupConfigIds,
+		studyGroup,
+		liveConfigIds,
 	);
+	const offer = mappedConfigId
+		? {
+				allowedConfigIds: [mappedConfigId],
+				configPolicy: "pinned" as const,
+				allowFullMap: false,
+			}
+		: effectiveSegmentationOffer(
+				{
+					allowedConfigIds: storedAllowedConfigIds,
+					configPolicy: result.assignment.configPolicy,
+					allowFullMap: result.assignment.allowFullMap,
+				},
+				liveConfigIds,
+			);
 	const offeredConfigs = offer.allowedConfigIds.flatMap((id) => {
 		const config = mapConfigRows.find((row) => row.id === id);
 		if (!config) return [];
@@ -413,22 +434,24 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 		];
 	});
 
-	const preTestRequired = result.assignment.preTestFormId
-		? yield* Effect.promise(() =>
-				db
-					.select({ status: formProgress.status })
-					.from(formProgress)
-					.where(
-						and(
-							eq(formProgress.formId, result.assignment.preTestFormId as string),
-							eq(formProgress.userId, userId),
-							isNull(formProgress.deletedAt),
-						),
-					)
-					.limit(1)
-					.then((rows) => rows[0]?.status !== "completed"),
-			)
-		: false;
+	const preTestRequired = result.assignment.groupConfigIds
+		? !participant
+		: result.assignment.preTestFormId
+			? yield* Effect.promise(() =>
+					db
+						.select({ status: formProgress.status })
+						.from(formProgress)
+						.where(
+							and(
+								eq(formProgress.formId, result.assignment.preTestFormId as string),
+								eq(formProgress.userId, userId),
+								isNull(formProgress.deletedAt),
+							),
+						)
+						.limit(1)
+						.then((rows) => rows[0]?.status !== "completed"),
+				)
+			: false;
 
 	const segmentation = resolveLearnerSegmentation({
 		offer,
@@ -438,6 +461,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 			configId: learnerMap?.segmentConfigId ?? null,
 		},
 		preTestRequired,
+		groupConfigId: mappedConfigId,
 	});
 	const learnerSegments =
 		segmentation.status === "ready" && segmentation.configId
@@ -446,6 +470,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 
 	return {
 		studyGroup,
+		condition: mapStudyGroupToCondition(studyGroup, result.assignment.groupConfigIds),
 		assignment: {
 			...result.assignment,
 			dueAt: result.assignment.dueAt?.getTime(),

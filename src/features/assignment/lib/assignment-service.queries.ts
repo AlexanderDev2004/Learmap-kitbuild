@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { readGroupConfigMap } from "@/lib/study-group-config";
 import { Database } from "@/server/db/client";
 import {
 	assignments,
@@ -11,6 +12,7 @@ import {
 	learnerMaps,
 	mapSegments,
 	segmentConfigs,
+	studyParticipants,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, cohorts, user } from "@/server/db/schema/auth-schema";
 
@@ -381,6 +383,11 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 			allowedConfigIds: assignments.allowedConfigIds,
 			configPolicy: assignments.configPolicy,
 			allowFullMap: assignments.allowFullMap,
+			groupConfigIds: assignments.groupConfigIds,
+			studyLocked:
+				sql<boolean>`(${assignments.groupConfigIds} is not null and (exists (select 1 from ${studyParticipants} where ${studyParticipants.assignmentId} = ${assignments.id}) or exists (select 1 from ${learnerMaps} where ${learnerMaps.assignmentId} = ${assignments.id}) or exists (select 1 from ${formResponses} where ${formResponses.assignmentId} = ${assignments.id})))`.mapWith(
+					Boolean,
+				),
 			createdBy: assignments.createdBy,
 			createdAt: assignments.createdAt,
 			updatedAt: assignments.updatedAt,
@@ -402,42 +409,57 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 	const allowedConfigIds = Array.isArray(assignment.allowedConfigIds)
 		? assignment.allowedConfigIds.filter((id): id is string => typeof id === "string")
 		: [];
+	const groupConfigIds = readGroupConfigMap(assignment.groupConfigIds);
+	const mappedConfigIds = [groupConfigIds?.experiment, groupConfigIds?.control].filter(
+		(id): id is string => typeof id === "string",
+	);
+	const configIdsToLoad = Array.from(new Set([...allowedConfigIds, ...mappedConfigIds]));
 	const allowedConfigRows =
-		allowedConfigIds.length > 0
+		configIdsToLoad.length > 0
 			? yield* db
 					.select({ id: segmentConfigs.id, name: segmentConfigs.name })
 					.from(segmentConfigs)
 					.where(
 						and(
-							inArray(segmentConfigs.id, allowedConfigIds),
+							inArray(segmentConfigs.id, configIdsToLoad),
 							isNull(segmentConfigs.deletedAt),
 						),
 					)
 			: [];
 	const segmentConfigRows =
-		allowedConfigIds.length > 0
+		configIdsToLoad.length > 0
 			? yield* db
 					.select({ configId: mapSegments.configId })
 					.from(mapSegments)
 					.where(
 						and(
-							inArray(mapSegments.configId, allowedConfigIds),
+							inArray(mapSegments.configId, configIdsToLoad),
 							isNull(mapSegments.deletedAt),
 						),
 					)
 			: [];
+	const configSummaryById = new Map(
+		allowedConfigRows.map((config) => [
+			config.id,
+			{
+				id: config.id,
+				name: config.name,
+				segmentCount: segmentConfigRows.filter((row) => row.configId === config.id).length,
+			},
+		]),
+	);
 	const allowedConfigs = allowedConfigIds.flatMap((id) => {
-		const config = allowedConfigRows.find((row) => row.id === id);
-		return config
-			? [
-					{
-						id: config.id,
-						name: config.name,
-						segmentCount: segmentConfigRows.filter((row) => row.configId === id).length,
-					},
-				]
-			: [];
+		const config = configSummaryById.get(id);
+		return config ? [config] : [];
 	});
+	const groupConfigs = {
+		experiment: groupConfigIds?.experiment
+			? (configSummaryById.get(groupConfigIds.experiment) ?? null)
+			: null,
+		control: groupConfigIds?.control
+			? (configSummaryById.get(groupConfigIds.control) ?? null)
+			: null,
+	};
 
 	const formIds = [
 		assignment.preTestFormId,
@@ -637,7 +659,9 @@ export const getAssignmentById = Effect.fn("getAssignmentById")(function* (assig
 
 	return {
 		...assignment,
+		groupConfigIds,
 		allowedConfigs,
+		groupConfigs,
 		preTestForm: assignment.preTestFormId
 			? (formMap.get(assignment.preTestFormId) ?? null)
 			: null,

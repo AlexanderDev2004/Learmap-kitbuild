@@ -67,12 +67,7 @@ export function LearnerMapEditor() {
 	const { data: currentUser } = useRpcQuery(ProfileRpc.getMe());
 	const studentId = currentUser?.id ?? null;
 
-	const condition: Condition =
-		assignmentData?.studyGroup === "experiment"
-			? "concept_map"
-			: assignmentData?.studyGroup === "control"
-				? "summarizing"
-				: null;
+	const condition: Condition = assignmentData?.condition ?? null;
 
 	useEffect(() => {
 		if (assignmentData) {

@@ -1,0 +1,1 @@
+ALTER TABLE `assignments` ADD `group_config_ids` text;

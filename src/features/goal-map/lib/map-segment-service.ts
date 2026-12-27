@@ -169,10 +169,16 @@ const ensureSegmentConfig = (goalMapId: string, name: string, orderIndex: number
 		return created;
 	});
 
-/**
- * Configurations of a Goal Map, ordered. A map that never had segments gets one
- * empty configuration to start from.
- */
+function usesConfiguration(
+	assignment: Pick<typeof assignments.$inferSelect, "groupConfigIds" | "allowedConfigIds">,
+	id: string,
+) {
+	return assignment.groupConfigIds
+		? Object.values(assignment.groupConfigIds).includes(id)
+		: assignment.allowedConfigIds.includes(id);
+}
+
+/** Ordered configurations; an empty map starts with a single configuration. */
 export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
 	input: ListSegmentsInput,
 ) {
@@ -196,7 +202,11 @@ export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
 		.where(and(eq(mapSegments.goalMapId, input.goalMapId), isNull(mapSegments.deletedAt)));
 
 	const assignmentRows = yield* db
-		.select({ title: assignments.title, allowedConfigIds: assignments.allowedConfigIds })
+		.select({
+			title: assignments.title,
+			allowedConfigIds: assignments.allowedConfigIds,
+			groupConfigIds: assignments.groupConfigIds,
+		})
 		.from(assignments)
 		.where(and(eq(assignments.goalMapId, input.goalMapId), isNull(assignments.deletedAt)));
 
@@ -209,11 +219,7 @@ export const listSegmentConfigs = Effect.fn("listSegmentConfigs")(function* (
 			orderIndex: row.orderIndex,
 			segmentCount: own.length,
 			usedByAssignments: assignmentRows
-				.filter((assignment) =>
-					Array.isArray(assignment.allowedConfigIds)
-						? assignment.allowedConfigIds.includes(row.id)
-						: false,
-				)
+				.filter((assignment) => usesConfiguration(assignment, row.id))
 				.map((assignment) => assignment.title),
 		};
 	});
@@ -429,15 +435,15 @@ export const deleteSegmentConfig = Effect.fn("deleteSegmentConfig")(function* (
 	// A live assignment offers this configuration; deleting it would leave the
 	// task without the segments its learners are meant to work through.
 	const assignmentRows = yield* db
-		.select({ title: assignments.title, allowedConfigIds: assignments.allowedConfigIds })
+		.select({
+			title: assignments.title,
+			allowedConfigIds: assignments.allowedConfigIds,
+			groupConfigIds: assignments.groupConfigIds,
+		})
 		.from(assignments)
 		.where(and(eq(assignments.goalMapId, input.goalMapId), isNull(assignments.deletedAt)));
 	const assignmentTitles = assignmentRows
-		.filter((assignment) =>
-			Array.isArray(assignment.allowedConfigIds)
-				? assignment.allowedConfigIds.includes(input.id)
-				: false,
-		)
+		.filter((assignment) => usesConfiguration(assignment, input.id))
 		.map((assignment) => assignment.title);
 	if (assignmentTitles.length > 0) {
 		return yield* new SegmentConfigInUseError({ configId: input.id, assignmentTitles });

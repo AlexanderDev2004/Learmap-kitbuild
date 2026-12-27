@@ -7,7 +7,7 @@
  *   - ONE kit over that goal map
  *   - EIGHT segments on the goal map, grouped into two configurations, each
  *     with a pre-modeled frame (frame_bounds) computed from node positions:
- *       P1-P4 in "Segmentasi Paragraf"  - reading-paragraph structure
+ *       P1-P4 in "Segmentasi Topik"     - topics aligned to reading paragraphs
  *       D1-D4 in "Segmentasi Kedalaman" - cumulative BFS depth layers:
  *             Dk includes all levels up to k, so each segment keeps the
  *             concepts already introduced; the frame marks the new layer
@@ -19,9 +19,10 @@
  * Idempotent (safe to re-run). Run AFTER `db:seed`:
  *   npx tsx --env-file=.env scripts/seed/rantai-makanan.ts
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
 
+import { validateResearchSegmentation } from "@/features/assignment/lib/research-segmentation";
 import { Auth } from "@/lib/auth";
 import { RateLimiter } from "@/lib/rate-limiter";
 import { randomString } from "@/lib/utils";
@@ -65,7 +66,7 @@ Di ujung rantai makanan terdapat konsumen tingkat III yang sering disebut predat
 Ketika produsen dan konsumen mati, jasadnya tidak menumpuk di bumi karena diuraikan oleh pengurai atau dekomposer, yaitu bakteri dan jamur. Pengurai mengembalikan unsur hara ke dalam tanah sehingga dapat digunakan kembali oleh tumbuhan. Jika beberapa rantai makanan saling berhubungan satu sama lain, terbentuklah jaring makanan. Perpindahan energi dari produsen menuju konsumen inilah yang disebut aliran energi.`;
 
 const DESCRIPTION =
-	"Topik uji 2: goal map rantai makanan yang lebih kompleks dengan DUA model segmentasi sekaligus (Paragraf P1-P4 dan Depth-Topic D1-D4) lengkap dengan frame yang sudah dimodelkan teacher.";
+	"Goal map rantai makanan dengan segmentasi topik sesuai paragraf (P1-P4) dan kedalaman kumulatif (D1-D4).";
 
 type ConceptNode = {
 	id: string;
@@ -269,25 +270,25 @@ const SEGMENTS: Array<{
 }> = [
 	{
 		name: "P1 - Pengertian & Produsen",
-		configName: "Segmentasi Paragraf",
+		configName: "Segmentasi Topik",
 		color: "#dc2626",
 		nodeIds: ["rantai-makanan", "produsen", "tumbuhan", "fotosintesis"],
 	},
 	{
 		name: "P2 - Konsumen Tingkat I & II",
-		configName: "Segmentasi Paragraf",
+		configName: "Segmentasi Topik",
 		color: "#d97706",
 		nodeIds: ["konsumen", "konsumen-1", "konsumen-2"],
 	},
 	{
 		name: "P3 - Predator Puncak & Omnivora",
-		configName: "Segmentasi Paragraf",
+		configName: "Segmentasi Topik",
 		color: "#16a34a",
 		nodeIds: ["konsumen-3", "omnivora"],
 	},
 	{
 		name: "P4 - Pengurai & Aliran Energi",
-		configName: "Segmentasi Paragraf",
+		configName: "Segmentasi Topik",
 		color: "#0d9488",
 		nodeIds: ["pengurai", "bakteri-jamur", "aliran-energi", "jaring-makanan"],
 	},
@@ -430,7 +431,7 @@ const PERCEPTION_QUESTIONS: SeedQuestion[] = [
 	{
 		type: "text",
 		questionText:
-			"Menurutmu, apakah membagi peta per segmen (Paragraf atau Depth-Topic) membantu belajar Rantai Makanan? Jelaskan.",
+			"Menurutmu, apakah membagi peta per segmen (topik atau kedalaman) membantu belajar Rantai Makanan? Jelaskan.",
 		placeholder: "Tulis pendapatmu di sini...",
 	},
 ];
@@ -538,6 +539,18 @@ const program = Effect.gen(function* () {
 	}
 	const teacherId = existingTeacher[0].id;
 
+	// Skip before touching any shared material, forms, segments or targets. Even
+	// a renamed assignment may already have learners using this goal map.
+	const assignmentTitle = "Uji Coba Dua Model Segmen - Rantai Makanan";
+	const [existingAssignment] = yield* db
+		.select({ id: assignments.id })
+		.from(assignments)
+		.leftJoin(goalMaps, eq(assignments.goalMapId, goalMaps.id))
+		.where(or(eq(assignments.title, assignmentTitle), eq(goalMaps.title, MATERIAL_TITLE)))
+		.limit(1);
+	if (existingAssignment)
+		return yield* Effect.log("  Existing Rantai Makanan assignment preserved");
+
 	// 2. Topic -----------------------------------------------------------------
 	const existingTopic = yield* db
 		.select()
@@ -602,7 +615,7 @@ const program = Effect.gen(function* () {
 
 	// 5. Segments - configurations are the only source of truth ----------------
 	const configIdByName = new Map<string, string>();
-	for (const [index, name] of ["Segmentasi Paragraf", "Segmentasi Kedalaman"].entries()) {
+	for (const [index, name] of ["Segmentasi Topik", "Segmentasi Kedalaman"].entries()) {
 		const existingConfig = yield* db
 			.select({ id: segmentConfigs.id })
 			.from(segmentConfigs)
@@ -651,8 +664,15 @@ const program = Effect.gen(function* () {
 			yield* db.insert(mapSegments).values({ id: randomString(), ...values });
 		}
 	}
+	const control = configIdByName.get("Segmentasi Topik");
+	const experiment = configIdByName.get("Segmentasi Kedalaman");
+	if (!control || !experiment)
+		return yield* Effect.fail(new Error("Missing research configuration"));
+	const groupConfigIds = { control, experiment };
+	const invalid = yield* validateResearchSegmentation(goalMapId, groupConfigIds);
+	if (invalid) return yield* Effect.fail(new Error(invalid));
 	yield* Effect.log(
-		`  Segments ready: ${SEGMENTS.length} (4 Paragraf + 4 Depth-Topic kumulatif, semua dengan frame)`,
+		`  Segments ready: ${SEGMENTS.length} (4 Topik + 4 Kedalaman kumulatif, semua dengan frame)`,
 	);
 
 	// 6. Forms ---------------------------------------------------------------------
@@ -724,17 +744,11 @@ const program = Effect.gen(function* () {
 	yield* Effect.log(`  Kit ready: ${kitTitle}`);
 
 	// 8. Assignment ------------------------------------------------------------------
-	const assignmentTitle = "Uji Coba Dua Model Segmen - Rantai Makanan";
 	const assignmentDescription =
-		"KIT UJI 2: satu kit rantai makanan (13 konsep) dengan delapan segmen dari dua model sekaligus. P1-P4 mengikuti struktur PARAGRAF bacaan (merah = paragraf 1, kuning = paragraf 2, hijau = paragraf 3, teal = paragraf 4). D1-D4 mengikuti LEVEL KEDALAMAN topik dari akar hierarki (biru = konsep inti, cyan = komponen utama, ungu = konsep rincian, pink = paling spesifik). Kerjakan Pre-Test, rebuild peta per segmen lewat pill segmen, lalu Post-Test, Kuesioner, dan TAM. Delayed Test dikerjakan lagi setelah jeda untuk mengukur retensi.";
+		"Kerjakan Pre-Test, lalu susun kembali peta rantai makanan (13 konsep) melalui empat segmen sesuai kelompok Anda: topik bacaan atau kedalaman kumulatif. Lanjutkan dengan Post-Test, Kuesioner, dan TAM. Delayed Test dikerjakan setelah jeda untuk mengukur retensi.";
 	const startDate = new Date(Date.now() - 60 * 60 * 1000);
 	const dueAt = new Date(Date.now() + 21 * 24 * 60 * 60 * 1000);
 
-	const existingAssignment = yield* db
-		.select()
-		.from(assignments)
-		.where(eq(assignments.title, assignmentTitle))
-		.limit(1);
 	const assignmentValues = {
 		goalMapId,
 		kitId,
@@ -750,22 +764,14 @@ const program = Effect.gen(function* () {
 		delayedPostTestDelayDays: 7,
 		tamFormId,
 		questionnaireFormId,
-		allowedConfigIds: [
-			configIdByName.get("Segmentasi Paragraf") as string,
-			configIdByName.get("Segmentasi Kedalaman") as string,
-		],
-		configPolicy: "student-choice" as const,
+		groupConfigIds,
+		allowedConfigIds: [],
+		configPolicy: "pinned" as const,
 		allowFullMap: false,
 		createdBy: teacherId,
 	};
-	let assignmentId: string;
-	if (existingAssignment[0]) {
-		assignmentId = existingAssignment[0].id;
-		yield* db.update(assignments).set(assignmentValues).where(eq(assignments.id, assignmentId));
-	} else {
-		assignmentId = randomString();
-		yield* db.insert(assignments).values({ id: assignmentId, ...assignmentValues });
-	}
+	const assignmentId = randomString();
+	yield* db.insert(assignments).values({ id: assignmentId, ...assignmentValues });
 
 	// Demo students (tanaka/sari/rudi) may have been soft-deleted by earlier
 	// E2E/admin runs, which would hide every assignment targeted at their
@@ -826,7 +832,6 @@ const program = Effect.gen(function* () {
 			`  Cohorts not found - targeting ${students.length} student user(s) directly`,
 		);
 	}
-	yield* db.delete(assignmentTargets).where(eq(assignmentTargets.assignmentId, assignmentId));
 	for (const t of targets) {
 		yield* db.insert(assignmentTargets).values({
 			id: randomString(),

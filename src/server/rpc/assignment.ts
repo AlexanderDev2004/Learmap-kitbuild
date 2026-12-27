@@ -6,6 +6,7 @@ import {
 	createAssignment,
 	deleteAssignment,
 	updateAssignmentForms,
+	updateAssignmentSegmentation,
 	updateAssignmentTargets,
 } from "@/features/assignment/lib/assignment-service.mutations";
 import {
@@ -20,6 +21,7 @@ import {
 	CreateAssignmentInput,
 	DeleteAssignmentInput,
 	UpdateAssignmentFormsInput,
+	UpdateAssignmentSegmentationInput,
 	UpdateAssignmentTargetsInput,
 } from "@/features/assignment/lib/assignment-service.shared";
 import { requireRoleMiddleware } from "@/middlewares/auth";
@@ -138,9 +140,37 @@ export const updateAssignmentFormsRpc = createServerFn({ method: "POST" })
 						Rpc.forbidden(`Access denied to assignment ${e.assignmentId}`),
 					AssignmentFormNotFoundError: (e: { formId: string }) =>
 						Rpc.err(`Form not found: ${e.formId}`, "VALIDATION"),
+					AssignmentSegmentationError: (e: { message: string }) =>
+						Rpc.err(e.message, "VALIDATION"),
 				}),
 				Effect.catchAll(logAndReturnError("updateAssignmentForms")),
 				Effect.catchAllDefect(logAndReturnDefect("updateAssignmentForms")),
+				Effect.timeout(TIMEOUT_DURATION),
+				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
+			),
+		),
+	);
+
+export const updateAssignmentSegmentationRpc = createServerFn({ method: "POST" })
+	.middleware([requireRoleMiddleware("teacher", "admin")])
+	.inputValidator((raw) => Schema.decodeUnknownSync(UpdateAssignmentSegmentationInput)(raw))
+	.handler(({ data, context }) =>
+		AppRuntime.runPromise(
+			updateAssignmentSegmentation(context.user.id, data, {
+				isAdmin: context.user.role === "admin",
+			}).pipe(
+				Effect.map(Rpc.ok),
+				Effect.withSpan("updateAssignmentSegmentation"),
+				Effect.tapError(logRpcError("updateAssignmentSegmentation")),
+				Effect.catchTags({
+					AssignmentNotFoundError: () => Rpc.notFound("Assignment"),
+					AssignmentAccessDeniedError: (e: { assignmentId: string }) =>
+						Rpc.forbidden(`Access denied to assignment ${e.assignmentId}`),
+					AssignmentSegmentationError: (e: { message: string }) =>
+						Rpc.err(e.message, "VALIDATION"),
+				}),
+				Effect.catchAll(logAndReturnError("updateAssignmentSegmentation")),
+				Effect.catchAllDefect(logAndReturnDefect("updateAssignmentSegmentation")),
 				Effect.timeout(TIMEOUT_DURATION),
 				Effect.catchTag("TimeoutException", () => Rpc.err("Request timed out", "TIMEOUT")),
 			),
@@ -263,6 +293,12 @@ export const AssignmentRpc = {
 		mutationOptions({
 			mutationKey: [...AssignmentRpc.assignments(), "updateForms"],
 			mutationFn: (data: UpdateAssignmentFormsInput) => updateAssignmentFormsRpc({ data }),
+		}),
+	updateAssignmentSegmentation: () =>
+		mutationOptions({
+			mutationKey: [...AssignmentRpc.assignments(), "updateSegmentation"],
+			mutationFn: (data: UpdateAssignmentSegmentationInput) =>
+				updateAssignmentSegmentationRpc({ data }),
 		}),
 	getAvailableCohorts: () =>
 		queryOptions({

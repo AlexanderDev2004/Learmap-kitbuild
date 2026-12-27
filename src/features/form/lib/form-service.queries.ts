@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
+import { conditionForStudyGroup } from "@/features/analyzer/lib/analytics-service.shared";
 import { isCorrectMcqAnswer } from "@/features/form/lib/form-scoring";
 import { parseJson, safeParseJson } from "@/lib/utils";
 import { Database } from "@/server/db/client";
@@ -12,6 +13,7 @@ import {
 	forms,
 	goalMaps,
 	questions,
+	studyParticipants,
 	texts,
 } from "@/server/db/schema/app-schema";
 import { cohortMembers, user as users } from "@/server/db/schema/auth-schema";
@@ -30,6 +32,7 @@ import {
 	QuestionOptions,
 	ReadingMaterialSections,
 	resolveFormAccessScope,
+	uniqueFormAssignments,
 	shouldExcludeForm,
 	sortFormsByPriority,
 } from "./form-service.shared";
@@ -437,6 +440,8 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 		.where(and(eq(questions.formId, input.formId), isNull(questions.deletedAt)))
 		.orderBy(questions.orderIndex);
 
+	const legacyAssignmentId = (yield* uniqueFormAssignments([input.formId])).get(input.formId);
+
 	const questionOptionMap = new Map<
 		string,
 		{ type: "mcq"; correctOptionIds: ReadonlyArray<string> } | null
@@ -464,6 +469,7 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 		db
 			.select({
 				response: formResponses,
+				participant: studyParticipants,
 				user: {
 					id: users.id,
 					name: users.name,
@@ -475,6 +481,13 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 			.from(formResponses)
 			.where(and(eq(formResponses.formId, input.formId), isNull(formResponses.deletedAt)))
 			.innerJoin(users, and(eq(formResponses.userId, users.id), isNull(users.deletedAt)))
+			.leftJoin(
+				studyParticipants,
+				and(
+					eq(studyParticipants.assignmentId, formResponses.assignmentId),
+					eq(studyParticipants.userId, formResponses.userId),
+				),
+			)
 			.orderBy(desc(formResponses.submittedAt))
 			.limit(limit)
 			.offset(offset),
@@ -505,9 +518,11 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 					}
 				}
 				const score = scoredQuestionCount > 0 ? correctCount / scoredQuestionCount : null;
+				const assignmentId = row.response.assignmentId ?? legacyAssignmentId ?? null;
 
 				return {
 					id: row.response.id,
+					assignmentId,
 					formId: row.response.formId,
 					userId: row.response.userId,
 					answers: parsedAnswers,
@@ -516,7 +531,16 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 					score,
 					correctCount,
 					totalScoredQuestions: scoredQuestionCount,
-					user: row.user,
+					user: {
+						...row.user,
+						studyGroup: row.participant?.studyGroup ?? row.user.studyGroup,
+						condition: row.participant
+							? ("concept_map" as const)
+							: assignmentId
+								? conditionForStudyGroup(row.user.studyGroup) || null
+								: null,
+						segmentation: row.participant?.segmentConfigName ?? null,
+					},
 				};
 			}),
 		),

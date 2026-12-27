@@ -159,6 +159,54 @@ describe("resolveLearnerSegmentation", () => {
 		).toEqual({ status: "ready", selection: "pinned", configId: "cfg-a" });
 	});
 
+	it("uses the configuration mapped to the learner's study group without asking", () => {
+		expect(
+			resolveLearnerSegmentation({
+				offer: offer(),
+				offeredConfigIds: ["cfg-a", "cfg-b"],
+				stored: { selection: null, configId: null },
+				preTestRequired: false,
+				groupConfigId: "cfg-b",
+			}),
+		).toEqual({ status: "ready", selection: "pinned", configId: "cfg-b" });
+	});
+
+	it("ignores a stored choice that differs from the group's mapped configuration", () => {
+		expect(
+			resolveLearnerSegmentation({
+				offer: offer(),
+				offeredConfigIds: ["cfg-a", "cfg-b"],
+				stored: { selection: "chosen", configId: "cfg-a" },
+				preTestRequired: false,
+				groupConfigId: "cfg-b",
+			}),
+		).toEqual({ status: "ready", selection: "pinned", configId: "cfg-b" });
+	});
+
+	it("still waits for the pre-test before opening a mapped configuration", () => {
+		expect(
+			resolveLearnerSegmentation({
+				offer: offer(),
+				offeredConfigIds: ["cfg-a", "cfg-b"],
+				stored: { selection: null, configId: null },
+				preTestRequired: true,
+				groupConfigId: "cfg-b",
+			}),
+		).toEqual({ status: "pre-test-required", selection: null, configId: null });
+	});
+
+	it("ignores a mapped configuration that no longer exists on the map", () => {
+		expect(
+			resolveLearnerSegmentation({
+				offer: offer(),
+				offeredConfigIds: ["cfg-a", "cfg-b"],
+				stored: { selection: null, configId: null },
+				preTestRequired: false,
+				groupConfigId: "cfg-deleted",
+			}),
+		).toEqual({ status: "choice-required", selection: null, configId: null });
+	});
+
 	it("falls back to Full when the offer has no usable option", () => {
 		expect(
 			resolveLearnerSegmentation({
@@ -353,6 +401,19 @@ describe("mapStudyGroupToCondition", () => {
 
 	it("should map null to no condition", () => {
 		expect(mapStudyGroupToCondition(null)).toBeNull();
+	});
+
+	it("maps both groups to the concept map when the assignment maps them to configurations", () => {
+		const groupConfigIds = { experiment: "cfg-depth", control: "cfg-paragraph" };
+		expect(mapStudyGroupToCondition("experiment", groupConfigIds)).toBe("concept_map");
+		expect(mapStudyGroupToCondition("control", groupConfigIds)).toBe("concept_map");
+	});
+
+	it("keeps the legacy control summary when no mapping exists", () => {
+		expect(mapStudyGroupToCondition("control", null)).toBe("summarizing");
+		expect(mapStudyGroupToCondition("control", { experiment: "cfg-depth" })).toBe(
+			"summarizing",
+		);
 	});
 });
 

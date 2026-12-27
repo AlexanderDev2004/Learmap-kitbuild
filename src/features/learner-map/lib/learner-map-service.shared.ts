@@ -3,9 +3,10 @@ import { Data, Effect, Schema } from "effect";
 
 import { PerLinkDiagnosisSchema } from "@/features/analyzer/lib/analytics-service.shared";
 import { GoalMapNotFoundError } from "@/lib/errors";
+import { groupConfigForStudyGroup } from "@/lib/study-group-config";
 import { NonEmpty } from "@/lib/validation-schemas";
 import { Database } from "@/server/db/client";
-import { assignments, assignmentTargets } from "@/server/db/schema/app-schema";
+import { assignments, assignmentTargets, studyParticipants } from "@/server/db/schema/app-schema";
 import { cohortMembers, user } from "@/server/db/schema/auth-schema";
 
 export { PerLinkDiagnosisSchema };
@@ -235,9 +236,17 @@ export function resolveLearnerSegmentation(input: {
 	offeredConfigIds: readonly string[];
 	stored: { selection: ConfigSelection | null; configId: string | null };
 	preTestRequired: boolean;
+	/** Configuration mapped to the learner's study group, when the assignment maps groups. */
+	groupConfigId?: string | null;
 }): SegmentationResolution {
 	if (input.preTestRequired) {
 		return { status: "pre-test-required", selection: null, configId: null };
+	}
+
+	// A group-mapped assignment decides the treatment; the learner does not
+	// choose and a stored choice cannot drift away from the group's design.
+	if (input.groupConfigId && input.offeredConfigIds.includes(input.groupConfigId)) {
+		return { status: "ready", selection: "pinned", configId: input.groupConfigId };
 	}
 
 	const allowed = input.offer.allowedConfigIds.filter((id) =>
@@ -284,7 +293,12 @@ export class SegmentChoiceError extends Data.TaggedError("SegmentChoiceError")<{
 
 export function mapStudyGroupToCondition(
 	studyGroup: "experiment" | "control" | null,
+	groupConfigIds?: unknown,
 ): ExperimentCondition | null {
+	// A group mapped to a segmentation configuration builds the concept map,
+	// including the control group. Without a mapping the legacy experiment
+	// builds the map and control writes a summary.
+	if (groupConfigForStudyGroup(groupConfigIds, studyGroup)) return "concept_map";
 	if (studyGroup === "experiment") return "concept_map";
 	if (studyGroup === "control") return "summarizing";
 	return null;
@@ -327,7 +341,7 @@ export const getAssignmentMembership = Effect.fn("getAssignmentMembership")(func
 	const cohortIds = userCohorts.map((c) => c.cohortId);
 
 	const membershipRows = yield* db
-		.select({ id: assignments.id })
+		.select({ id: assignments.id, groupConfigIds: assignments.groupConfigIds })
 		.from(assignments)
 		.leftJoin(
 			assignmentTargets,
@@ -351,14 +365,27 @@ export const getAssignmentMembership = Effect.fn("getAssignmentMembership")(func
 		.limit(1);
 
 	const userRows = yield* db
-		.select({ studyGroup: user.studyGroup })
+		.select({ studyGroup: user.studyGroup, participant: studyParticipants })
 		.from(user)
+		.leftJoin(
+			studyParticipants,
+			and(
+				eq(studyParticipants.userId, user.id),
+				eq(studyParticipants.assignmentId, assignmentId),
+			),
+		)
 		.where(and(eq(user.id, userId), isNull(user.deletedAt)))
 		.limit(1);
 
+	const participant = userRows[0]?.participant;
+	const studyGroup = participant?.studyGroup ?? userRows[0]?.studyGroup ?? null;
+	const groupConfigIds = membershipRows[0]?.groupConfigIds ?? null;
+
 	return {
 		hasAccess: membershipRows.length > 0,
-		condition: mapStudyGroupToCondition(userRows[0]?.studyGroup ?? null),
+		participant,
+		condition: mapStudyGroupToCondition(studyGroup, groupConfigIds),
+		studyGroup,
 	};
 });
 
