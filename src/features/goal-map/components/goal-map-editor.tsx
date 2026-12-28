@@ -315,7 +315,7 @@ export function GoalMapEditor() {
 	// (draft and container bounds) already reads it.
 	const [frameBounds, setFrameBounds] = useState<Record<string, FrameBounds>>({});
 
-	// â”€â”€ Student review mode â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+	// ── Student review mode ───────────────────────────────────
 	// Preview of exactly what the student sees in the learner-map editor: no
 	// segment frames, the same segment pill bar, and any combination of
 	// segments. The canvas is read-only so teachers can verify their

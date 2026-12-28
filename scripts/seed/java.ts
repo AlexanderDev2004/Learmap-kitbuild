@@ -380,7 +380,7 @@ function upsertPerceptionForm(input: { teacherId: string; questions_: SeedQuesti
 		const db = yield* Database;
 		const title = "Kuesioner Persepsi Pemrograman Java";
 		const description =
-			"Kuesioner persepsi mahasiswa terhadap aktivitas kit-build Pemrograman Java (7 pernyataan skala Likert 1â€“5 + 1 pertanyaan terbuka).";
+			"Kuesioner persepsi mahasiswa terhadap aktivitas kit-build Pemrograman Java (7 pernyataan skala Likert 1–5 + 1 pertanyaan terbuka).";
 
 		const existing = yield* db.select().from(forms).where(eq(forms.title, title)).limit(1);
 

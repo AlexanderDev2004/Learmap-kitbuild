@@ -10,10 +10,10 @@ LearnMap is a modern, researcher-friendly reimplementation of the KitBuild Conce
 
 The original system (operational since 2009) pioneered automatic diagnosis of concept maps for formative assessment. This reimplementation aims to:
 
-- Provide a cleaner, more accessible interface for researchers and educators. Everything is managed in a single place: pre-test, post-test, delayed-test, questionnaires â€” no external platforms like Google Forms needed.
+- Provide a cleaner, more accessible interface for researchers and educators. Everything is managed in a single place: pre-test, post-test, delayed-test, questionnaires — no external platforms like Google Forms needed.
 - Run on modern web infrastructure (Cloudflare Workers + Turso/LibSQL). No VPS required to deploy.
 
-All core assessment methods â€” automatic map diagnosis, kit generation algorithms, feedback frameworks â€” come directly from the original KitBuild research. This reimplementation **does not** introduce new pedagogical approaches; it reimplements the proven ones in a more maintainable, extensible form. All credits belong to the original researchers.
+All core assessment methods — automatic map diagnosis, kit generation algorithms, feedback frameworks — come directly from the original KitBuild research. This reimplementation **does not** introduce new pedagogical approaches; it reimplements the proven ones in a more maintainable, extensible form. All credits belong to the original researchers.
 
 ---
 
@@ -221,7 +221,7 @@ from the teacher/admin dashboard (`alex@kitbuild.mail` in the demo data).
    (`.txt` / `.md`) the reading text students will read.
 2. Build the map: **Concept** adds concept nodes, **Link** adds linking words
    and connects two nodes (bi-directional and multi-link are supported).
-3. Press **Save** and pick the topic and map name in the _Save Asâ€¦_ dialog.
+3. Press **Save** and pick the topic and map name in the _Save As…_ dialog.
    Saving the goal map also stores its segments.
 
 ### 2. Segmentation (`Segmen` panel and `Segments` dialog)
@@ -233,12 +233,12 @@ the frame is generated from the concepts you select and can be dragged or
 resized before saving. Use the advanced **Segments** dialog for configuration
 CRUD, Auto Depth-Topic, and bulk import:
 
-- **Paragraph model** â€” press _Add Segment_, give it a name, choose the
+- **Paragraph model** — press _Add Segment_, give it a name, choose the
   **Paragraf (manual)** type, pick a color, then tick which nodes belong to it.
   Create one segment per paragraph of the reading material.
-- **Depth-Topic model** â€” choose the **Depth-Topic (kedalaman topik)** type.
+- **Depth-Topic model** — choose the **Depth-Topic (kedalaman topik)** type.
   Segments follow the depth levels of the topic hierarchy (core concept → main concepts → details) and are cumulative: each segment keeps every concept up to its level, so D2 includes D1, D3 includes D1–D2, and so on. In the thesis seed, the frame marks only the new layer; auto-generated segments auto-fit their cumulative concept set, so adjust the frame if you want a new-layer highlight. The dialog can also generate the segments automatically from the map structure.
-- **Import Frame** â€” frames you drew in the editor can be converted into
+- **Import Frame** — frames you drew in the editor can be converted into
   segments in one go. Pick the segmentation model once in the import dialog
   (Paragraf or Depth-Topic) and it is applied to every imported frame.
 
@@ -262,14 +262,14 @@ Create the assessments in the form builder:
 
 Press **Create Assignment** and follow the 4-step wizard:
 
-1. **Basic Information** â€” title, description, and the reading material.
-2. **Configuration** â€” pick the goal map, start/end date, and time limit. The
+1. **Basic Information** — title, description, and the reading material.
+2. **Configuration** — pick the goal map, start/end date, and time limit. The
    kit is generated automatically from the goal map when the assignment is
    created.
-3. **Procedure** â€” attach the **Pre-Test** (required), **Post-Test**,
+3. **Procedure** — attach the **Pre-Test** (required), **Post-Test**,
    **Delayed Post-Test** (+ delay in days), and the questionnaire; here you can
    also toggle **Show Answer** per form.
-4. **Assignment** â€” choose the target cohorts and/or individual students.
+4. **Assignment** — choose the target cohorts and/or individual students.
 
 At step 2 you can offer one or more configurations and optionally **Full
 Kit-Build**, then choose **Dipilih guru (pinned)** or **Siswa memilih**. Both
@@ -296,12 +296,12 @@ start on one of them directly.
 
 1. **My Assignments** lists the targeted assignments with the current phase
    badge. Open one to see the four-phase flow:
-   **Pre-Test â†’ Kitbuilding â†’ Post-Test â†’ Kuesioner**.
-2. **Take Pre-Test** first â€” Kitbuilding stays locked until it is submitted.
-3. **Kitbuilding** â€” rebuild the concept map by dragging concepts and
+   **Pre-Test → Kitbuilding → Post-Test → Kuesioner**.
+2. **Take Pre-Test** first — Kitbuilding stays locked until it is submitted.
+3. **Kitbuilding** — rebuild the concept map by dragging concepts and
    connecting them with linking words. The segment pills let you work segment
    by segment (this is where Paragraph vs Depth-Topic segmentation is
-   experienced). Press **Submit** when done â€” Post-Test unlocks after that.
+   experienced). Press **Submit** when done — Post-Test unlocks after that.
 4. **Post-Test**, then the questionnaire if one is attached.
 5. If the teacher enabled **Show Answer**, the result page shows every missed
    question with the correct answer below the student's answer; otherwise only
@@ -335,7 +335,7 @@ server (`scripts/dev/sqlite-server.ts`) automatically when `TURSO_DATABASE_URL`
 points at a local endpoint that is not listening yet, so `pnpm run db:server`
 only has to be started manually before the first migrate/seed. The Workers
 runtime used by `vp dev` cannot open `file:` SQLite URLs, so local development
-talks to sqld over HTTP â€” with no Docker and no Turso account. If you prefer a
+talks to sqld over HTTP — with no Docker and no Turso account. If you prefer a
 real sqld instance (Linux/WSL), start Docker first and it will be reused as-is:
 
 ```bash
@@ -345,7 +345,7 @@ pnpm run dev
 
 Visit http://localhost:5173
 
-> Tip: cookies are scoped per host, so you can test two accounts side by side â€”
+> Tip: cookies are scoped per host, so you can test two accounts side by side —
 > sign in as a researcher at `http://localhost:5173` and as a student at
 > `http://127.0.0.1:5173`.
 
@@ -364,9 +364,9 @@ Visit http://localhost:5173
 | Student | rudi@kitbuild.mail   | demo12345  |
 
 `db:seed` creates the base accounts above **plus the Rantai Makanan
-dual-model experiment kit** â€” the same dataset used on production: the goal
+dual-model experiment kit** — the same dataset used on production: the goal
 map with 13 concepts and 14 propositions, one kit over it, **eight segments
-(P1â€“P4 Paragraf + D1â€“D4 Depth-Topic) each with a pre-modeled frame**, the
+(P1–P4 Paragraf + D1–D4 Depth-Topic) each with a pre-modeled frame**, the
 Pre-Test / Post-Test / Delayed Test forms, the perception (Kuesioner
 Persepsi) and TAM questionnaires, and the assignment "Uji Coba Dua Model
 Segmen - Rantai Makanan" wiring them all together. Sign in as
@@ -378,7 +378,7 @@ Segmen - Rantai Makanan" wiring them all together. Sign in as
 B = Segmen Depth Topik) with the student accounts above.
 
 For the **15 segmentation test accounts** (8 students in cohort
-_Uji Segmen A â€” Paragraf_, 7 in _Uji Segmen B â€” Depth-Topic_), run after
+_Uji Segmen A — Paragraf_, 7 in _Uji Segmen B — Depth-Topic_), run after
 `db:seed`:
 
 ```bash
@@ -429,8 +429,8 @@ dengan Worker name `learnmap`, storage gambar di R2 bucket
 
 ### Prasyarat
 
-- Akun [Cloudflare](https://dash.cloudflare.com/sign-up) â€” R2 harus sudah
-  **diaktifkan** sekali lewat dashboard (menu R2 â†’ Get started), karena
+- Akun [Cloudflare](https://dash.cloudflare.com/sign-up) — R2 harus sudah
+  **diaktifkan** sekali lewat dashboard (menu R2 → Get started), karena
   aktivasi R2 tidak bisa dilakukan lewat API. Tanpa ini `wrangler deploy`
   gagal dengan error `10042`.
 - Database [Turso](https://turso.tech) (SQLite di edge).
@@ -465,7 +465,7 @@ turso db tokens create learnmap     # -> TURSO_AUTH_TOKEN
 Yang sudah terpasang di `wrangler.json` (tidak perlu diubah):
 
 - `routes`: custom domain `learnmap.alexanderar.com`
-  (`custom_domain: true` â€” wrangler otomatis membuat DNS record di zone
+  (`custom_domain: true` — wrangler otomatis membuat DNS record di zone
   `alexanderar.com` saat deploy).
 - `vars`: `VITE_APP_URL`, `BETTER_AUTH_URL`, `SITE_URL` menunjuk ke
   `https://learnmap.alexanderar.com` (vars ini juga ikut ter-bake ke build
@@ -538,10 +538,10 @@ Prefer to run KitBuild on your own server instead of Cloudflare Workers? The Doc
 ```bash
 cp .env.example .env        # then set DATABASE_MODE=local, TURSO_DATABASE_URL=file:/app/data/kitbuild.sqlite
 vp run docker:up            # build + start (migrations run automatically)
-# â†’ open http://localhost:3000
+# → open http://localhost:3000
 ```
 
-Full instructions â€” including the production setup, environment reference, persistence, and backups â€” are in [docs/docker.md](docs/docker.md).
+Full instructions — including the production setup, environment reference, persistence, and backups — are in [docs/docker.md](docs/docker.md).
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 title: "Pemrograman Java"
-description: "Bahan ajar Pemrograman Java dasar â€” pengertian, kompilasi, struktur program, dan variabel"
+description: "Bahan ajar Pemrograman Java dasar — pengertian, kompilasi, struktur program, dan variabel"
 nodes:
     - id: "java"
       type: "text"

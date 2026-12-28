@@ -104,7 +104,7 @@ function AnalyticsCanvasInner({
 		isMultiView,
 	});
 
-	// â”€â”€ Segment frames with per-segment verdicts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+	// ── Segment frames with per-segment verdicts ──────────────────────
 	// When exactly one learner map is selected, every segment frame shows how
 	// well the student reconstructed that segment: Benar (all propositions
 	// correct), Sebagian (partial), Missing (none correct), plus excessive
