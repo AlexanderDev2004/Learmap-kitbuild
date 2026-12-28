@@ -24,9 +24,9 @@ laporan skripsi referensi (`report.pdf`, Dicha Zelianivan Arkana, Politeknik Neg
 | `make_figures.py`                              | Pembuat 5 diagram skripsi (matplotlib) ke `figures/`                                                                                                 |
 | `bab-1.typ` / `bab-1.pdf` / `bab-1.docx`       | Hasil build Bab 1 (PDF 12 halaman)                                                                                                                   |
 | `bab-2.typ` / `bab-2.pdf` / `bab-2.docx`       | Hasil build Bab 2 (PDF 38 halaman)                                                                                                                   |
-| `bab-3.typ` / `bab-3.pdf` / `bab-3.docx`       | Hasil build Bab 3 (PDF 24 halaman)                                                                                                                   |
+| `bab-3.typ` / `bab-3.pdf` / `bab-3.docx`       | Hasil build Bab 3 (PDF 26 halaman)                                                                                                                   |
 | `skripsi.md`                                   | Naskah gabungan (dihasilkan otomatis oleh `build.py`)                                                                                                |
-| `skripsi.typ` / `skripsi.pdf` / `skripsi.docx` | Naskah gabungan Bab 1–3 (PDF 78 halaman)                                                                                                             |
+| `skripsi.typ` / `skripsi.pdf` / `skripsi.docx` | Naskah gabungan Bab 1–3 (PDF 79 halaman)                                                                                                             |
 | `figures/`                                     | 8 screenshot LearnMap terbaru + 5 diagram hasil `make_figures.py`                                                                                    |
 | `assets/logo-polinema.png`                     | Logo Politeknik Negeri Malang untuk sampul naskah gabungan                                                                                           |
 
