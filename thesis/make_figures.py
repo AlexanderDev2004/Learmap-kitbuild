@@ -208,13 +208,13 @@ def fig_segmentasi():
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9.5, 10.6))
     draw_graph(
         ax1, P_MEMBERS, P_COLORS, P_LABELS,
-        "Segmentasi Topik: disjoint · 4 segmen · koherensi internal 8/14 (57%)",
+        "Segmentasi Topik: disjoint · 4 segmen · koherensi lokal 8/14 (57%)",
     )
     ax1.set_title("(a) Segmentasi Topik — segmen terpisah (P1–P4)", loc="left", fontsize=12,
                   fontweight="bold", color=INK, pad=10)
     draw_graph(
         ax2, D_MEMBERS, D_COLORS, D_LABELS,
-        "Segmentasi Kedalaman: kumulatif D1 ⊂ D2 ⊂ D3 ⊂ D4 · koherensi internal 2/14 (14%)",
+        "Segmentasi Kedalaman: kumulatif D1 ⊂ D2 ⊂ D3 ⊂ D4 · koherensi lokal 2/14 (14%)",
     )
     ax2.set_title("(b) Segmentasi Kedalaman — lapisan kumulatif (D1–D4)", loc="left", fontsize=12,
                   fontweight="bold", color=INK, pad=10)
@@ -321,12 +321,12 @@ def fig_kerangka():
     hg = 1.02 / H
     flow_box(ax, 0.03, yg, 0.455, hg,
              ["Kelompok Control", "Segmentasi Topik (disjoint)"],
-             ["Koherensi internal basis 57%", "Ketersediaan proposisi 3, 7, 10, 14",
-              "Fokus: chunk lokal yang koheren"],
+             ["Koherensi lokal 57%", "Ketersediaan proposisi kumulatif 3, 7, 10, 14",
+              "Fokus: potongan lokal yang koheren"],
              fill=blend(P_COLORS["P2"], 0.86), edge=P_COLORS["P2"], title_size=9.5, body_size=8.4)
     flow_box(ax, 0.515, yg, 0.455, hg,
              ["Kelompok Experiment", "Segmentasi Kedalaman (kumulatif)"],
-             ["Koherensi internal basis 14%", "Ketersediaan proposisi 0, 4, 13, 14",
+             ["Koherensi lokal 14%", "Ketersediaan proposisi kumulatif 0, 4, 13, 14",
               "Fokus: integrasi lintas lapisan"],
              fill=blend(D_COLORS["D1"], 0.86), edge=D_COLORS["D1"], title_size=9.5, body_size=8.4)
 

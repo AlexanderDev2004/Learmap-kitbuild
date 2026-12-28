@@ -232,7 +232,7 @@ def render_table(rows: list[list[str]], label: str = "") -> str:
     parts.append("))")
     table_src = "\n".join(parts)
     if len(body) <= 12:
-        table_src = "#block(breakable: false, sticky: true, " + table_src[1:] + ")"
+        table_src = "#block(breakable: false, " + table_src[1:] + ")"
     return table_src
 
 

@@ -68,7 +68,7 @@ Penelitian ini menggunakan pendekatan kuantitatif dengan desain kuasi-eksperimen
 Skema desain penelitian dirangkum pada Tabel 3.1. Kedua kelompok menerima pretest yang sama, perlakuan yang berbeda hanya pada model segmentasi, lalu posttest dan delayed posttest yang sama. Kelompok control bekerja dengan Segmentasi Topik yang bersifat _disjoint_, sedangkan kelompok experiment bekerja dengan Segmentasi Kedalaman yang bersifat kumulatif.
 
 #table-caption([Tabel~3.1:~Skema desain penelitian])
-#block(breakable: false, sticky: true, text(size: 10pt, table(
+#block(breakable: false, text(size: 10pt, table(
   columns: (18.50fr, 13.00fr, 36.00fr, 14.00fr, 22.00fr),
   stroke: none,
   inset: (x: 4pt, y: 3pt),
@@ -129,7 +129,7 @@ Uji coba instrumen dilakukan pada kelompok kecil di luar sampel, sekitar 10–15
 Variabel penelitian terdiri dari variabel independen, variabel dependen, kovariat, dan variabel pemeriksaan proses. Definisi operasional dirangkum pada Tabel 3.2. Skor tes dan map score dinyatakan dalam skala 0–100; waktu dinyatakan dalam detik; skor TAM dan kuesioner persepsi menggunakan skala Likert 1–5.
 
 #table-caption([Tabel~3.2:~Definisi operasional variabel])
-#block(breakable: false, sticky: true, text(size: 10pt, table(
+#block(breakable: false, text(size: 10pt, table(
   columns: (17.36fr, 11.00fr, 36.00fr, 11.00fr),
   stroke: none,
   inset: (x: 4pt, y: 3pt),
@@ -238,7 +238,7 @@ Data kualitatif berasal dari satu pertanyaan terbuka pada kuesioner persepsi. Pe
 Instrumen pertama adalah tes pemahaman rantai makanan yang terdiri dari tiga form pilihan ganda, yaitu pretest, posttest, dan delayed test. Setiap form berisi lima butir dengan empat pilihan jawaban dan satu jawaban benar. Ketiga form disusun paralel: pola level kognitifnya sama, tetapi butirnya berbeda untuk mengurangi efek pengulangan. Skor setiap form dihitung dari jumlah jawaban benar dibagi lima, dikalikan 100; jawaban salah tidak diberi nilai negatif. Waktu pengerjaan setiap form adalah 10 menit. Kisi-kisi tes disajikan pada Tabel 3.3.
 
 #table-caption([Tabel~3.3:~Kisi-kisi instrumen tes])
-#block(breakable: false, sticky: true, text(size: 10pt, table(
+#block(breakable: false, text(size: 10pt, table(
   columns: (26.00fr, 27.00fr, 36.00fr, 23.67fr),
   stroke: none,
   inset: (x: 4pt, y: 3pt),
@@ -312,7 +312,7 @@ Sebelum pengambilan data sebenarnya, pilot teknis dijalankan dengan 2–4 siswa 
 Skenario penelitian dirancang dalam dua sesi. Sesi pertama berlangsung sekitar 80 menit ditambah waktu cadangan 10 menit; sesi kedua berlangsung sekitar 15 menit. Rincian kegiatan disajikan pada Tabel 3.4.
 
 #table-caption([Tabel~3.4:~Skenario penelitian])
-#block(breakable: false, sticky: true, text(size: 10pt, table(
+#block(breakable: false, text(size: 10pt, table(
   columns: (10.00fr, 11.00fr, 36.00fr, 12.00fr),
   stroke: none,
   inset: (x: 4pt, y: 3pt),
@@ -547,7 +547,7 @@ Keenam, peneliti juga mengembangkan platform yang diuji. Posisi ganda ini dapat 
 Rencana jadwal penelitian selama empat pekan dirangkum pada Tabel 3.6. Pekan ketiga memuat sesi pertama, sedangkan pekan keempat memuat delayed posttest dan analisis awal. Jadwal ini memberi jeda tujuh hari antara sesi pertama dan delayed posttest tanpa memisahkan pelaksanaan dari konteks sekolah.
 
 #table-caption([Tabel~3.6:~Jadwal penelitian])
-#block(breakable: false, sticky: true, text(size: 10pt, table(
+#block(breakable: false, text(size: 10pt, table(
   columns: (35.73fr, 13.00fr, 13.00fr, 13.00fr, 13.00fr),
   stroke: none,
   inset: (x: 4pt, y: 3pt),
