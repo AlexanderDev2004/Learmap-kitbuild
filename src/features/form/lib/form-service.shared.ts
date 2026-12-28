@@ -3,7 +3,7 @@ import { Data, Effect, Schema } from "effect";
 
 import { NonEmpty } from "@/lib/validation-schemas";
 import { Database } from "@/server/db/client";
-import { assignmentTargets, assignments } from "@/server/db/schema/app-schema";
+import { assignmentTargets, assignments, studyParticipants } from "@/server/db/schema/app-schema";
 import { cohortMembers, user as users } from "@/server/db/schema/auth-schema";
 
 /** Shared form type literals */
@@ -212,11 +212,29 @@ export const resolveFormAccessScope = Effect.fn("resolveFormAccessScope")(functi
 	const accessibleAssignmentRows = linkedAssignmentRows.filter((row) =>
 		accessibleAssignmentIds.includes(row.id),
 	);
+	// Once a research pre-test is submitted the study group is frozen into
+	// study_participants; later admin edits must not change form access.
+	const participantRows =
+		accessibleAssignmentIds.length > 0
+			? yield* db
+					.select({
+						assignmentId: studyParticipants.assignmentId,
+						studyGroup: studyParticipants.studyGroup,
+					})
+					.from(studyParticipants)
+					.where(
+						and(
+							eq(studyParticipants.userId, userId),
+							inArray(studyParticipants.assignmentId, accessibleAssignmentIds),
+						),
+					)
+			: [];
+	const participantStudyGroup = participantRows[0]?.studyGroup ?? null;
 
 	return {
 		linkedAssignmentRows,
 		accessibleAssignmentRows,
-		studyGroup,
+		studyGroup: participantStudyGroup ?? studyGroup,
 	};
 });
 

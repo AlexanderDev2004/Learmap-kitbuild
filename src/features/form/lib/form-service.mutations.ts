@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { validateResearchSegmentation } from "@/features/assignment/lib/research-segmentation";
-import { readGroupConfigMap } from "@/lib/study-group-config";
+import { groupConfigForStudyGroup, readGroupConfigMap } from "@/lib/study-group-config";
 import { randomString } from "@/lib/utils";
 import { Database } from "@/server/db/client";
 import {
@@ -11,6 +11,7 @@ import {
 	forms,
 	learnerMaps,
 	questions,
+	segmentConfigs,
 } from "@/server/db/schema/app-schema";
 
 import {
@@ -325,12 +326,32 @@ export const submitFormResponse = Effect.fn("submitFormResponse")(function* (
 	if (assignment?.groupConfigIds) {
 		if (assignment.preTestFormId === data.formId) {
 			const mapping = readGroupConfigMap(assignment.groupConfigIds);
+			const mappedConfigId = formAccessScope.studyGroup
+				? groupConfigForStudyGroup(mapping, formAccessScope.studyGroup)
+				: null;
 			if (
 				!formAccessScope.studyGroup ||
 				!assignment.goalMapId ||
 				!mapping ||
-				(yield* validateResearchSegmentation(assignment.goalMapId, mapping))
+				!mappedConfigId
 			) {
+				return yield* new FormNotAccessibleError({ formId: data.formId });
+			}
+			const liveConfigRows = yield* db
+				.select({ id: segmentConfigs.id })
+				.from(segmentConfigs)
+				.where(
+					and(
+						eq(segmentConfigs.id, mappedConfigId),
+						eq(segmentConfigs.goalMapId, assignment.goalMapId),
+						isNull(segmentConfigs.deletedAt),
+					),
+				)
+				.limit(1);
+			if (!liveConfigRows.length) {
+				return yield* new FormNotAccessibleError({ formId: data.formId });
+			}
+			if (yield* validateResearchSegmentation(assignment.goalMapId, mapping)) {
 				return yield* new FormNotAccessibleError({ formId: data.formId });
 			}
 		} else {

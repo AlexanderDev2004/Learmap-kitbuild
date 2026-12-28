@@ -499,6 +499,23 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 
 	const total = countResult[0]?.total ?? 0;
 	const totalPages = Math.ceil(total / limit);
+	const responseAssignmentIds = Array.from(
+		new Set(
+			responseRows
+				.map((row) => row.response.assignmentId ?? legacyAssignmentId ?? null)
+				.filter((id): id is string => id !== null),
+		),
+	);
+	const responseAssignments =
+		responseAssignmentIds.length > 0
+			? yield* db
+					.select({ id: assignments.id, groupConfigIds: assignments.groupConfigIds })
+					.from(assignments)
+					.where(inArray(assignments.id, responseAssignmentIds))
+			: [];
+	const groupConfigsByAssignmentId = new Map(
+		responseAssignments.map((assignment) => [assignment.id, assignment.groupConfigIds]),
+	);
 
 	const parsedResponses = yield* Effect.all(
 		responseRows.map((row) =>
@@ -537,7 +554,10 @@ export const getFormResponses = Effect.fn("getFormResponses")(function* (
 						condition: row.participant
 							? ("concept_map" as const)
 							: assignmentId
-								? conditionForStudyGroup(row.user.studyGroup) || null
+								? conditionForStudyGroup(
+										row.user.studyGroup,
+										groupConfigsByAssignmentId.get(assignmentId),
+									) || null
 								: null,
 						segmentation: row.participant?.segmentConfigName ?? null,
 					},

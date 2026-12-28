@@ -85,8 +85,8 @@ function getPhases(
 		// A submitted attempt stays viewable even if an admin later clears the
 		// student's study group; the group only gates starting/continuing work.
 		if (assignment.status === "submitted") return "completed";
+		if (!assignment.studyGroup || !assignment.condition) return "locked";
 		if (assignment.preTestFormId && !assignment.preTestCompleted) return "locked";
-		if (!assignment.studyGroup) return "locked";
 		return "active";
 	}
 
@@ -134,7 +134,7 @@ function getPhases(
 			};
 		}
 		if (assignment.preTestFormId && !assignment.preTestCompleted) return null;
-		if (!assignment.studyGroup) return null;
+		if (!assignment.studyGroup || !assignment.condition) return null;
 		return {
 			label: assignment.status === "draft" ? "Continue Building" : "Start Building",
 			fn: () =>
@@ -143,7 +143,10 @@ function getPhases(
 	}
 
 	function kitbuildingDescription() {
-		if (assignment.status !== "submitted" && !assignment.studyGroup) {
+		if (
+			assignment.status !== "submitted" &&
+			(!assignment.studyGroup || !assignment.condition)
+		) {
 			return "Kelompok belajarmu belum diatur. Minta guru atau admin mengatur kelompok belajar akunmu untuk membuka Kitbuilding.";
 		}
 		if (assignment.condition === "summarizing") {

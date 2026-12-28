@@ -60,6 +60,12 @@ function LearnerMapPage() {
 		);
 	}
 
+	// Group access gates the whole flow: a learner with no (or an unmapped)
+	// study group cannot submit a research pre-test, so show the group notice
+	// before asking them to take it.
+	if (data && (!data.studyGroup || !data.condition)) {
+		return <StudyGroupRequiredNotice assignmentId={assignmentId} />;
+	}
 	// The chooser sits between the pre-test and the canvas: a real choice is
 	// asked once (even when the teacher pinned a design), a single option opens
 	// directly, and a student who skipped the pre-test is sent back to it.
@@ -70,9 +76,6 @@ function LearnerMapPage() {
 				preTestFormId={data.assignment.preTestFormId}
 			/>
 		);
-	}
-	if (data && !data.studyGroup) {
-		return <StudyGroupRequiredNotice assignmentId={assignmentId} />;
 	}
 	if (data?.segmentation.status === "choice-required") {
 		return (

@@ -175,15 +175,45 @@ export const listStudentAssignments = Effect.fn("listStudentAssignments")(functi
 		.from(user)
 		.where(and(eq(user.id, userId), isNull(user.deletedAt)))
 		.limit(1);
+	const assignmentGoalMapIds = Array.from(new Set(assignmentsData.map((row) => row.goalMapId)));
+	const liveConfigRows =
+		assignmentGoalMapIds.length > 0
+			? yield* db
+					.select({ id: segmentConfigs.id, goalMapId: segmentConfigs.goalMapId })
+					.from(segmentConfigs)
+					.where(
+						and(
+							inArray(segmentConfigs.goalMapId, assignmentGoalMapIds),
+							isNull(segmentConfigs.deletedAt),
+						),
+					)
+			: [];
+	const liveConfigIdsByGoalMap = new Map<string, string[]>();
+	for (const config of liveConfigRows) {
+		const ids = liveConfigIdsByGoalMap.get(config.goalMapId) ?? [];
+		ids.push(config.id);
+		liveConfigIdsByGoalMap.set(config.goalMapId, ids);
+	}
+
 	const uniqueAssignments = new Map(
 		assignmentsData.map((row) => {
 			const studyGroup = row.participantGroup ?? userRows[0]?.studyGroup ?? null;
 			const latestLearnerMap = latestLearnerMapByAssignment.get(row.id);
+			const isGroupMapped = Boolean(row.groupConfigIds);
+			const mappedConfigId = liveGroupConfigForStudyGroup(
+				row.groupConfigIds,
+				studyGroup,
+				liveConfigIdsByGoalMap.get(row.goalMapId) ?? [],
+			);
 			return [
 				row.id,
 				{
 					studyGroup,
-					condition: mapStudyGroupToCondition(studyGroup, row.groupConfigIds),
+					condition: isGroupMapped
+						? mappedConfigId
+							? ("concept_map" as const)
+							: null
+						: mapStudyGroupToCondition(studyGroup, row.groupConfigIds),
 					id: row.id,
 					title: row.title,
 					description: row.description,
@@ -403,14 +433,15 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 		? result.assignment.allowedConfigIds.filter((id): id is string => typeof id === "string")
 		: [];
 	const liveConfigIds = mapConfigRows.map((row) => row.id);
+	const isGroupMapped = Boolean(result.assignment.groupConfigIds);
 	const mappedConfigId = liveGroupConfigForStudyGroup(
 		result.assignment.groupConfigIds,
 		studyGroup,
 		liveConfigIds,
 	);
-	const offer = mappedConfigId
+	const offer = isGroupMapped
 		? {
-				allowedConfigIds: [mappedConfigId],
+				allowedConfigIds: mappedConfigId ? [mappedConfigId] : [],
 				configPolicy: "pinned" as const,
 				allowFullMap: false,
 			}
@@ -434,7 +465,7 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 		];
 	});
 
-	const preTestRequired = result.assignment.groupConfigIds
+	const preTestRequired = isGroupMapped
 		? !participant
 		: result.assignment.preTestFormId
 			? yield* Effect.promise(() =>
@@ -470,7 +501,11 @@ export const getAssignmentForStudent = Effect.fn("getAssignmentForStudent")(func
 
 	return {
 		studyGroup,
-		condition: mapStudyGroupToCondition(studyGroup, result.assignment.groupConfigIds),
+		condition: isGroupMapped
+			? mappedConfigId
+				? ("concept_map" as const)
+				: null
+			: mapStudyGroupToCondition(studyGroup, result.assignment.groupConfigIds),
 		assignment: {
 			...result.assignment,
 			dueAt: result.assignment.dueAt?.getTime(),

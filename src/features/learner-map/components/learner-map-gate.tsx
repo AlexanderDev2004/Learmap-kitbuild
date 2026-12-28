@@ -234,9 +234,9 @@ export function StudyGroupRequiredNotice({ assignmentId }: { assignmentId: strin
 					</div>
 					<CardTitle>Kelompok belajarmu belum diatur</CardTitle>
 					<CardDescription>
-						Akunmu belum masuk kelompok belajar Experiment atau Control. Minta guru atau
-						admin mengatur kelompok belajarmu, lalu muat ulang halaman ini untuk mulai
-						mengerjakan Kit-Build.
+						Akunmu belum masuk kelompok belajar Experiment atau Control, atau
+						konfigurasi tugas ini belum tersedia untuk kelompokmu. Minta guru atau admin
+						memeriksanya, lalu muat ulang halaman ini untuk mulai mengerjakan Kit-Build.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
