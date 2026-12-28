@@ -124,16 +124,26 @@ def render_plain(text: str) -> str:
     return "".join(out)
 
 
+INLINE_EMPHASIS = (
+    r"(\*\*[^*\n]+\*\*|(?<![A-Za-z0-9_])__[^\n]+?__(?![A-Za-z0-9_])"
+    r"|\*[^*\n]+\*|(?<![A-Za-z0-9_])_[^\n]+?_(?![A-Za-z0-9_]))"
+)
+
+
 def render_inline(text: str) -> str:
-    """Convert Markdown inline formatting (**bold**, *italic*, \\* escape) to Typst."""
+    """Convert Markdown inline formatting (**bold**, *italic*, _italic_) to Typst."""
     text = text.replace("\\*", "\x00")
     out: list[str] = []
-    for token in re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*)", text):
+    for token in re.split(INLINE_EMPHASIS, text):
         if not token:
             continue
-        if token.startswith("**") and token.endswith("**") and len(token) > 4:
+        if (token.startswith("**") and token.endswith("**") and len(token) > 4) or (
+            token.startswith("__") and token.endswith("__") and len(token) > 4
+        ):
             out.append("*" + render_plain(token[2:-2]) + "*")
-        elif token.startswith("*") and token.endswith("*") and len(token) > 2:
+        elif (token.startswith("*") and token.endswith("*") and len(token) > 2) or (
+            token.startswith("_") and token.endswith("_") and len(token) > 2
+        ):
             out.append("_" + render_plain(token[1:-1]) + "_")
         else:
             out.append(render_plain(token))
@@ -514,14 +524,18 @@ def convert(md: str, source_dir: str, outline: bool = False) -> str:
 
 def add_docx_runs(paragraph, text, size=12, bold=False, italic=False, color=None):
     text = text.replace("\\*", "\x00")
-    for token in re.split(r"(\*\*[^*]+\*\*|\*[^*]+\*)", text):
+    for token in re.split(INLINE_EMPHASIS, text):
         if not token:
             continue
         is_bold, is_italic = bold, italic
-        if token.startswith("**") and token.endswith("**") and len(token) > 4:
+        if (token.startswith("**") and token.endswith("**") and len(token) > 4) or (
+            token.startswith("__") and token.endswith("__") and len(token) > 4
+        ):
             token = token[2:-2]
             is_bold = True
-        elif token.startswith("*") and token.endswith("*") and len(token) > 2:
+        elif (token.startswith("*") and token.endswith("*") and len(token) > 2) or (
+            token.startswith("_") and token.endswith("_") and len(token) > 2
+        ):
             token = token[1:-1]
             is_italic = True
         run = paragraph.add_run(token.replace("\x00", "*"))

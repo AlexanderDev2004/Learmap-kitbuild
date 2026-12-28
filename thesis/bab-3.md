@@ -2,18 +2,18 @@
 
 ## 3.1. Jenis dan Desain Penelitian
 
-Penelitian ini menggunakan pendekatan kuantitatif dengan desain kuasi-eksperimen *nonequivalent control group design* yang dilengkapi pretest, posttest, dan delayed posttest. Dua kelas utuh (*intact classes*) dipakai karena jadwal sekolah tidak memungkinkan pengacakan individu. Kelas dipilih secara purposif, sedangkan penugasan kondisi ke kelas dilakukan dengan undian. Desain ini mengikuti logika perbandingan kelompok tidak setara: pretest dipakai untuk memeriksa kesetaraan awal dan, bila diperlukan, mengoreksi perbedaan kemampuan awal melalui analisis kovarians (Cohen et al., 2018; Creswell dan Creswell, 2018).
+Penelitian ini menggunakan pendekatan kuantitatif dengan desain kuasi-eksperimen _nonequivalent control group design_ yang dilengkapi pretest, posttest, dan delayed posttest. Dua kelas utuh (_intact classes_) dipakai karena jadwal sekolah tidak memungkinkan pengacakan individu. Kelas dipilih secara purposif, sedangkan penugasan kondisi ke kelas dilakukan dengan undian. Desain ini mengikuti logika perbandingan kelompok tidak setara: pretest dipakai untuk memeriksa kesetaraan awal dan, bila diperlukan, mengoreksi perbedaan kemampuan awal melalui analisis kovarians (Cohen et al., 2018; Creswell dan Creswell, 2018).
 
-Skema desain penelitian dirangkum pada Tabel 3.1. Kedua kelompok menerima pretest yang sama, perlakuan yang berbeda hanya pada model segmentasi, lalu posttest dan delayed posttest yang sama. Kelompok control bekerja dengan Segmentasi Topik yang bersifat *disjoint*, sedangkan kelompok experiment bekerja dengan Segmentasi Kedalaman yang bersifat kumulatif.
+Skema desain penelitian dirangkum pada Tabel 3.1. Kedua kelompok menerima pretest yang sama, perlakuan yang berbeda hanya pada model segmentasi, lalu posttest dan delayed posttest yang sama. Kelompok control bekerja dengan Segmentasi Topik yang bersifat _disjoint_, sedangkan kelompok experiment bekerja dengan Segmentasi Kedalaman yang bersifat kumulatif.
 
 **Tabel 3.1: Skema desain penelitian**
 
-| Kelompok | Pretest | Perlakuan | Posttest | Delayed posttest |
-| --- | --- | --- | --- | --- |
-| Control (kelas 1) | O1 | Perlakuan T: Segmentasi Topik *disjoint* (P1–P4) | O2 | O3 |
-| Experiment (kelas 2) | O1 | Perlakuan D: Segmentasi Kedalaman kumulatif (D1–D4) | O2 | O3 |
+| Kelompok             | Pretest | Perlakuan                                           | Posttest | Delayed posttest |
+| -------------------- | ------- | --------------------------------------------------- | -------- | ---------------- |
+| Control (kelas 1)    | O1      | Perlakuan T: Segmentasi Topik _disjoint_ (P1–P4)    | O2       | O3               |
+| Experiment (kelas 2) | O1      | Perlakuan D: Segmentasi Kedalaman kumulatif (D1–D4) | O2       | O3               |
 
-Perlakuan yang dibandingkan adalah **model segmentasi**, bukan satu variabel yang terisolasi. Konfigurasi Segmentasi Topik dan Segmentasi Kedalaman berbeda pada basis pemotongan sekaligus pada sifat segmen: segmentasi topik membagi peta menjadi potongan yang tidak saling tumpang tindih, sedangkan segmentasi kedalaman membentuk lapisan yang terus tumbuh. Karena kedua ciri itu melekat pada model, penelitian ini tidak mengklaim memisahkan kontribusi basis pemotongan dari kontribusi sifat *disjoint* atau kumulatif. Efek yang diestimasi adalah efek model secara keseluruhan, dan batasan ini dinyatakan kembali pada Subbab 3.11.
+Perlakuan yang dibandingkan adalah **model segmentasi**, bukan satu variabel yang terisolasi. Konfigurasi Segmentasi Topik dan Segmentasi Kedalaman berbeda pada basis pemotongan sekaligus pada sifat segmen: segmentasi topik membagi peta menjadi potongan yang tidak saling tumpang tindih, sedangkan segmentasi kedalaman membentuk lapisan yang terus tumbuh. Karena kedua ciri itu melekat pada model, penelitian ini tidak mengklaim memisahkan kontribusi basis pemotongan dari kontribusi sifat _disjoint_ atau kumulatif. Efek yang diestimasi adalah efek model secara keseluruhan, dan batasan ini dinyatakan kembali pada Subbab 3.11.
 
 Kontrol dilakukan dengan menyamakan materi bacaan, goal map, komposisi kit, batas waktu, antarmuka kanvas, bentuk bingkai dan warna segmen, mekanisme diagnosis, serta form tes dan kuesioner. Kedua kelompok juga menerima instruksi tertulis dan lisan yang sama dari peneliti. Perbedaan yang tersisa adalah konfigurasi segmentasi yang ditampilkan dan konsekuensi kognitifnya, yaitu cara siswa memecah peta menjadi bagian yang dapat dikerjakan.
 
@@ -35,11 +35,11 @@ Populasi target penelitian adalah siswa pada jenjang sekolah menengah di sekolah
 
 Sampel penelitian berjumlah sekitar 60 siswa, dengan sekitar 30 siswa per kelompok. Kedua kelas utuh dipakai sebagai cohort: satu kelas menjadi kelompok control (Segmentasi Topik) dan satu kelas menjadi kelompok experiment (Segmentasi Kedalaman). Penugasan kondisi ke kelas dilakukan dengan undian yang disaksikan guru, bukan berdasarkan pilihan siswa atau penilaian peneliti. Aplikasi LearnMap tidak melakukan pengacakan kelompok; guru atau admin mengisi `study_group` siswa sebelum pre-test, dan penelitian menetapkan pemetaan tersebut sejak awal. Dengan cara ini, preferensi siswa dan prasangka peneliti tidak menentukan siapa mendapat perlakuan mana, meskipun kesetaraan kelas tetap diperiksa melalui pretest. Setelah pre-test pertama dikirim, kelompok, konfigurasi, dan formulir siswa direkam pada tabel `study_participants`, sehingga perubahan profil kelompok setelahnya tidak mengubah data penelitian.
 
-Dengan taraf signifikansi 0,05 dua sisi dan kekuatan statistik 0,80, 30 siswa per kelompok cukup untuk mendeteksi perbedaan berukuran sedang-besar sekitar *d* = 0,74 pada uji beda dua kelompok (Faul et al., 2007). Analisis kovarians dengan pretest yang berkorelasi sedang umumnya memberikan kekuatan statistik lebih tinggi karena varians skor yang disebabkan kemampuan awal dikurangi. Jika jumlah siswa yang datanya valid lebih kecil dari target, kekuatan statistik yang tercapai dilaporkan dan temuan diperlakukan secara lebih eksploratif.
+Dengan taraf signifikansi 0,05 dua sisi dan kekuatan statistik 0,80, 30 siswa per kelompok cukup untuk mendeteksi perbedaan berukuran sedang-besar sekitar _d_ = 0,74 pada uji beda dua kelompok (Faul et al., 2007). Analisis kovarians dengan pretest yang berkorelasi sedang umumnya memberikan kekuatan statistik lebih tinggi karena varians skor yang disebabkan kemampuan awal dikurangi. Jika jumlah siswa yang datanya valid lebih kecil dari target, kekuatan statistik yang tercapai dilaporkan dan temuan diperlakukan secara lebih eksploratif.
 
 Kriteria inklusi adalah siswa terdaftar di salah satu kelas terpilih, hadir pada sesi pertama, menyelesaikan pretest, mengirim learner map, dan mengerjakan posttest. Kriteria eksklusi adalah siswa yang tidak menyelesaikan komponen inti tersebut, siswa dengan akun ganda, atau siswa yang mengalami gangguan teknis sehingga submit tidak tercatat. Siswa yang tidak hadir pada sesi pertama dapat mengikuti sesi susulan bila memungkinkan; data yang tetap tidak lengkap dikeluarkan dari analisis utama dan jumlahnya dilaporkan. Untuk delayed posttest, siswa yang tidak hadir tetap dimasukkan ke analisis posttest, tetapi dikeluarkan dari analisis retensi; perbandingan karakteristik siswa yang lengkap dan tidak lengkap dilaporkan untuk menilai potensi bias atrisi.
 
-Sebelum pelaksanaan pada sampel sesungguhnya, alur platform diuji secara internal dengan data seed Rantai Makanan. Seed tersebut memuat goal map 13 konsep dan 14 proposisi, dua konfigurasi segmentasi dengan empat segmen masing-masing (Segmentasi Topik yang *disjoint* dan Segmentasi Kedalaman yang kumulatif), lima form (pretest, posttest, delayed test, kuesioner persepsi, dan TAM), serta dua cohort uji dengan akun siswa yang ditautkan. Pemetaan seed terbaru menetapkan control ke Segmentasi Topik dan experiment ke Segmentasi Kedalaman. Pengujian ini memeriksa gerbang pretest, pemetaan kelompok tanpa pemilih konfigurasi, diagnosis proposisi, pencatatan aktivitas segmen, penguncian setelah pre-test pertama, dan ekspor data. Data seed adalah kit uji alur, bukan data penelitian, dan tidak dianalisis sebagai temuan.
+Sebelum pelaksanaan pada sampel sesungguhnya, alur platform diuji secara internal dengan data seed Rantai Makanan. Seed tersebut memuat goal map 13 konsep dan 14 proposisi, dua konfigurasi segmentasi dengan empat segmen masing-masing (Segmentasi Topik yang _disjoint_ dan Segmentasi Kedalaman yang kumulatif), lima form (pretest, posttest, delayed test, kuesioner persepsi, dan TAM), serta dua cohort uji dengan akun siswa yang ditautkan. Pemetaan seed terbaru menetapkan control ke Segmentasi Topik dan experiment ke Segmentasi Kedalaman. Pengujian ini memeriksa gerbang pretest, pemetaan kelompok tanpa pemilih konfigurasi, diagnosis proposisi, pencatatan aktivitas segmen, penguncian setelah pre-test pertama, dan ekspor data. Data seed adalah kit uji alur, bukan data penelitian, dan tidak dianalisis sebagai temuan.
 
 Uji coba instrumen dilakukan pada kelompok kecil di luar sampel, sekitar 10–15 siswa dari kelas lain atau tahun ajaran sebelumnya. Uji coba dipakai untuk memeriksa keterbacaan butir, waktu pengerjaan, dan analisis butir awal. Siswa pada uji coba tidak dimasukkan ke dalam sampel penelitian. Di samping itu, checklist pilot penelitian menyarankan pilot teknis dengan 2–4 siswa (minimal satu siswa per kelompok) untuk memastikan alur, instruksi, penguncian, dan data pada Sheet Analytics serta ekspor berjalan benar sebelum pengambilan data sebenarnya dimulai dengan assignment baru. Setiap siswa pada eksperimen utama hanya mengerjakan satu konfigurasi segmentasi sesuai kelasnya; tidak ada siswa yang mencoba kedua model. Pemisahan ini mencegah efek latihan silang dan menjaga agar pengalaman satu model tidak mencemari pengalaman model lainnya.
 
@@ -49,21 +49,21 @@ Variabel penelitian terdiri dari variabel independen, variabel dependen, kovaria
 
 **Tabel 3.2: Definisi operasional variabel**
 
-| Variabel | Jenis | Definisi operasional | Skala |
-| --- | --- | --- | --- |
-| Model segmentasi | Independen | Segmentasi Topik *disjoint* (P1–P4) versus Segmentasi Kedalaman kumulatif (D1–D4); goal map 13 konsep/14 proposisi. | Nominal |
-| Hasil belajar posttest | Dependen | Skor 5 butir pilihan ganda (0–100), dinilai otomatis. | Rasio |
-| Retensi | Dependen | Skor delayed posttest 5 butir setelah tujuh hari (0–100). | Rasio |
-| Map score | Dependen | Proposisi benar dibagi 14, dikali 100; cocok bila sumber, label, dan tujuan sesuai. | Rasio |
-| Waktu rekonstruksi | Dependen | Waktu submit dikurangi interaksi pertama di kanvas (detik); tanpa waktu baca dan tes. | Rasio |
-| Persepsi kegunaan (PU) | Dependen | Median atau rata-rata 3 butir TAM, skala Likert 1–5. | Ordinal |
-| Persepsi kemudahan (PEoU) | Dependen | Median atau rata-rata 3 butir TAM, skala Likert 1–5. | Ordinal |
-| Persepsi segmentasi | Pelengkap | 7 butir Likert dan 1 pertanyaan terbuka. | Ordinal dan teks |
-| Kemampuan awal | Kovariat | Skor pretest 5 butir (0–100). | Rasio |
-| Kepatuhan manipulasi | Pemeriksaan proses | *Pinned* sesuai cohort; segmen dikunjungi (0–4); waktu segmen (detik). | Hitungan dan rasio |
-| Kelengkapan peserta | Pemeriksaan proses | Status `complete`, `incomplete`, `not_started`, atau `possible_dropout`; token `missing_pre_test`, `missing_map`, `missing_post_test`, `missing_delayed_test`. | Nominal |
+| Variabel                  | Jenis              | Definisi operasional                                                                                                                                           | Skala              |
+| ------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| Model segmentasi          | Independen         | Segmentasi Topik _disjoint_ (P1–P4) versus Segmentasi Kedalaman kumulatif (D1–D4); goal map 13 konsep/14 proposisi.                                            | Nominal            |
+| Hasil belajar posttest    | Dependen           | Skor 5 butir pilihan ganda (0–100), dinilai otomatis.                                                                                                          | Rasio              |
+| Retensi                   | Dependen           | Skor delayed posttest 5 butir setelah tujuh hari (0–100).                                                                                                      | Rasio              |
+| Map score                 | Dependen           | Proposisi benar dibagi 14, dikali 100; cocok bila sumber, label, dan tujuan sesuai.                                                                            | Rasio              |
+| Waktu rekonstruksi        | Dependen           | Waktu submit dikurangi interaksi pertama di kanvas (detik); tanpa waktu baca dan tes.                                                                          | Rasio              |
+| Persepsi kegunaan (PU)    | Dependen           | Median atau rata-rata 3 butir TAM, skala Likert 1–5.                                                                                                           | Ordinal            |
+| Persepsi kemudahan (PEoU) | Dependen           | Median atau rata-rata 3 butir TAM, skala Likert 1–5.                                                                                                           | Ordinal            |
+| Persepsi segmentasi       | Pelengkap          | 7 butir Likert dan 1 pertanyaan terbuka.                                                                                                                       | Ordinal dan teks   |
+| Kemampuan awal            | Kovariat           | Skor pretest 5 butir (0–100).                                                                                                                                  | Rasio              |
+| Kepatuhan manipulasi      | Pemeriksaan proses | _Pinned_ sesuai cohort; segmen dikunjungi (0–4); waktu segmen (detik).                                                                                         | Hitungan dan rasio |
+| Kelengkapan peserta       | Pemeriksaan proses | Status `complete`, `incomplete`, `not_started`, atau `possible_dropout`; token `missing_pre_test`, `missing_map`, `missing_post_test`, `missing_delayed_test`. | Nominal            |
 
-Map score dihitung dari proporsi proposisi goal yang berhasil direkonstruksi. Proposisi dinilai benar bila pasangan konsep sumber dan tujuan serta label relasinya sesuai dengan goal map. Proposisi berlebih tidak menambah maupun mengurangi map score, tetapi jumlahnya dilaporkan terpisah sebagai indikator kesalahpahaman. Dengan demikian, map score mengukur kelengkapan rekonstruksi terhadap struktur goal, sedangkan *correct*, *missing*, dan *excessive* memberi gambaran diagnosis yang lebih rinci.
+Map score dihitung dari proporsi proposisi goal yang berhasil direkonstruksi. Proposisi dinilai benar bila pasangan konsep sumber dan tujuan serta label relasinya sesuai dengan goal map. Proposisi berlebih tidak menambah maupun mengurangi map score, tetapi jumlahnya dilaporkan terpisah sebagai indikator kesalahpahaman. Dengan demikian, map score mengukur kelengkapan rekonstruksi terhadap struktur goal, sedangkan _correct_, _missing_, dan _excessive_ memberi gambaran diagnosis yang lebih rinci.
 
 Waktu rekonstruksi mengukur efisiensi aktivitas kanvas, bukan total waktu sesi. Platform mencatat waktu interaksi pertama dan waktu pengiriman; selisihnya menjadi durasi rekonstruksi. Waktu membaca materi, pretest, posttest, dan kuesioner tidak dimasukkan karena berada di luar kanvas. Untuk kelompok Segmentasi Kedalaman, waktu yang dihabiskan untuk meninjau lapisan sebelumnya tetap dihitung karena merupakan bagian dari perlakuan kumulatif.
 
@@ -97,24 +97,24 @@ Instrumen pertama adalah tes pemahaman rantai makanan yang terdiri dari tiga for
 
 **Tabel 3.3: Kisi-kisi instrumen tes**
 
-| Level kognitif Bloom | Jumlah butir per form | Indikator | Fokus butir |
-| --- | --- | --- | --- |
-| Mengingat | 1 | Mengenali komponen dan peran dalam rantai makanan | Produsen, konsumen, pengurai |
-| Memahami | 1 | Menjelaskan alur energi dan tingkat trofik | Arah perpindahan energi |
-| Menerapkan | 1 | Menerapkan konsep pada situasi baru | Akibat hilangnya satu komponen |
-| Menganalisis | 1 | Menganalisis hubungan langsung dan tidak langsung | Perubahan populasi pada skenario |
-| Mengevaluasi | 1 | Menilai argumen tentang keseimbangan ekosistem | Kesesuaian klaim dengan bukti |
-| **Total** | **5** |  |  |
+| Level kognitif Bloom | Jumlah butir per form | Indikator                                         | Fokus butir                      |
+| -------------------- | --------------------- | ------------------------------------------------- | -------------------------------- |
+| Mengingat            | 1                     | Mengenali komponen dan peran dalam rantai makanan | Produsen, konsumen, pengurai     |
+| Memahami             | 1                     | Menjelaskan alur energi dan tingkat trofik        | Arah perpindahan energi          |
+| Menerapkan           | 1                     | Menerapkan konsep pada situasi baru               | Akibat hilangnya satu komponen   |
+| Menganalisis         | 1                     | Menganalisis hubungan langsung dan tidak langsung | Perubahan populasi pada skenario |
+| Mengevaluasi         | 1                     | Menilai argumen tentang keseimbangan ekosistem    | Kesesuaian klaim dengan bukti    |
+| **Total**            | **5**                 |                                                   |                                  |
 
 Validitas isi diperiksa oleh dua guru Biologi dan dosen pembimbing. Guru menilai kesesuaian butir dengan materi rantai makanan, kejelasan rumusan, dan kunci jawaban; dosen pembimbing menilai kesesuaian butir dengan level kognitif dan tujuan penelitian. Butir yang dinilai kurang relevan atau ambigu direvisi sebelum uji coba. Uji coba pada 10–15 siswa di luar sampel dipakai untuk menghitung tingkat kesukaran, daya pembeda, dan reliabilitas. Tingkat kesukaran diharapkan berada pada rentang 0,30–0,70; butir yang terlalu mudah atau terlalu sukar ditinjau kembali. Reliabilitas tes diestimasi dengan KR-20, sedangkan reliabilitas TAM diestimasi dengan Cronbach's alpha (Cronbach, 1951). Nilai reliabilitas dilaporkan apa adanya; bila rendah, hasil analisis butir dibahas dan tafsir skor dibatasi.
 
-Instrumen kedua adalah kuesioner TAM yang diadaptasi dari Davis (1989). Kuesioner berisi enam butir Likert 1–5, terdiri dari tiga butir *perceived usefulness* (PU) dan tiga butir *perceived ease of use* (PEoU). Keseimbangan tiga dan tiga dipilih agar kedua konstruk terwakili secara proporsional. Butir PU menanyakan manfaat Kit-Build bagi pemahaman bacaan, pemahaman struktur konsep, dan kegunaan umum; butir PEoU menanyakan kemudahan penggunaan, kejelasan antarmuka, dan kemudahan menghubungkan konsep. Kuesioner diterjemahkan ke bahasa Indonesia, disesuaikan dengan konteks siswa, lalu diperiksa oleh ahli sebelum uji coba. Cronbach's alpha dihitung per konstruk; nilai 0,70 dipakai sebagai acuan awal, tetapi nilai yang lebih rendah dilaporkan dan ditafsirkan dengan hati-hati. Ekspor aplikasi memisahkan TAM menjadi rata-rata PU dan PEoU (TAMPuMean dan TAMPeouMean).
+Instrumen kedua adalah kuesioner TAM yang diadaptasi dari Davis (1989). Kuesioner berisi enam butir Likert 1–5, terdiri dari tiga butir _perceived usefulness_ (PU) dan tiga butir _perceived ease of use_ (PEoU). Keseimbangan tiga dan tiga dipilih agar kedua konstruk terwakili secara proporsional. Butir PU menanyakan manfaat Kit-Build bagi pemahaman bacaan, pemahaman struktur konsep, dan kegunaan umum; butir PEoU menanyakan kemudahan penggunaan, kejelasan antarmuka, dan kemudahan menghubungkan konsep. Kuesioner diterjemahkan ke bahasa Indonesia, disesuaikan dengan konteks siswa, lalu diperiksa oleh ahli sebelum uji coba. Cronbach's alpha dihitung per konstruk; nilai 0,70 dipakai sebagai acuan awal, tetapi nilai yang lebih rendah dilaporkan dan ditafsirkan dengan hati-hati. Ekspor aplikasi memisahkan TAM menjadi rata-rata PU dan PEoU (TAMPuMean dan TAMPeouMean).
 
 Instrumen ketiga adalah kuesioner persepsi segmentasi yang berisi tujuh butir Likert dan satu pertanyaan terbuka. Tujuh butir mencakup pemahaman materi, kejelasan arah kerja karena pembagian segmen, kemampuan memprediksi isi segmen berikutnya, manfaat warna segmen, beban kognitif, keinginan menggunakan metode pada materi lain, dan pengalaman keseluruhan. Pertanyaan terbuka meminta siswa menjelaskan alasan jawabannya. Kuesioner ini tidak dijumlahkan menjadi satu skor tunggal karena butirnya mencakup beberapa aspek yang berbeda; analisis dilakukan per butir dan secara tematik untuk jawaban terbuka.
 
-Instrumen keempat adalah goal map Rantai Makanan yang berisi 13 konsep dan 14 proposisi. Goal map telah diperiksa guru Biologi untuk memastikan hubungan antarkonsep sesuai materi. Konfigurasi Segmentasi Topik membagi 13 konsep menjadi empat segmen *disjoint* dengan 4, 3, 2, dan 4 konsep; konfigurasi Segmentasi Kedalaman membentuk empat lapisan kumulatif dengan 1, 5, 12, dan 13 konsep. D1 hanya memuat konsep akar sehingga tidak memuat proposisi; D1 berfungsi sebagai orientasi awal, bukan segmen yang gagal. Kedua konfigurasi memakai kit yang sama, yaitu 13 konsep dan penghubung relasi yang sama; yang berbeda adalah pengelompokan dan penanda segmennya.
+Instrumen keempat adalah goal map Rantai Makanan yang berisi 13 konsep dan 14 proposisi. Goal map telah diperiksa guru Biologi untuk memastikan hubungan antarkonsep sesuai materi. Konfigurasi Segmentasi Topik membagi 13 konsep menjadi empat segmen _disjoint_ dengan 4, 3, 2, dan 4 konsep; konfigurasi Segmentasi Kedalaman membentuk empat lapisan kumulatif dengan 1, 5, 12, dan 13 konsep. D1 hanya memuat konsep akar sehingga tidak memuat proposisi; D1 berfungsi sebagai orientasi awal, bukan segmen yang gagal. Kedua konfigurasi memakai kit yang sama, yaitu 13 konsep dan penghubung relasi yang sama; yang berbeda adalah pengelompokan dan penanda segmennya.
 
-Validasi server LearnMap memeriksa struktur segmentasi penelitian: harus ada tepat satu desain kedalaman yang kumulatif dan satu partisi topik yang berbeda (disjoint atau kumulatif ketat) yang mencakup konsep teks yang sama; simpul usang, cakupan tidak lengkap, langkah kosong atau berulang, tumpang tindih sebagian, dan lapisan kedalaman yang tertukar ditolak. Kualitas semantik pembagian topik tetap ditinjau guru dan pembimbing, termasuk apakah setiap kelompok konsep benar-benar merupakan satu topik yang koheren. Hierarki goal map, konsep akar, dan kesesuaian lapisan kedalaman dengan definisi penelitian juga diperiksa secara manual. Keputusan apakah segmentasi topik tetap *disjoint* seperti seed terbaru atau dibuat kumulatif seperti segmentasi kedalaman masih perlu dikonfirmasi kepada pembimbing; naskah ini memakai konfigurasi topik yang *disjoint*. Formulir penelitian memiliki aturan integritas: pre-test dan post-test harus form yang belum dipakai di assignment lain, audiens form harus mencakup kedua kelompok, dan post-test tidak dapat dikirim sebelum learner map siswa dikirim. Sebelum pengambilan data, instrumen final dibekukan. Butir yang saat ini dimuat pada seed platform adalah kit uji alur untuk memastikan mekanisme form, skoring, dan ekspor berjalan. Butir final yang telah divalidasi ditempatkan pada tiga form sebelum eksperimen, dan perubahan butir setelah eksperimen dimulai tidak diperbolehkan. Segmentasi, goal map, dan kit juga dibekukan agar perbedaan hasil dapat diatribusikan pada model segmentasi, bukan pada perubahan materi di tengah penelitian.
+Validasi server LearnMap memeriksa struktur segmentasi penelitian: harus ada tepat satu desain kedalaman yang kumulatif dan satu partisi topik yang berbeda (disjoint atau kumulatif ketat) yang mencakup konsep teks yang sama; simpul usang, cakupan tidak lengkap, langkah kosong atau berulang, tumpang tindih sebagian, dan lapisan kedalaman yang tertukar ditolak. Kualitas semantik pembagian topik tetap ditinjau guru dan pembimbing, termasuk apakah setiap kelompok konsep benar-benar merupakan satu topik yang koheren. Hierarki goal map, konsep akar, dan kesesuaian lapisan kedalaman dengan definisi penelitian juga diperiksa secara manual. Keputusan apakah segmentasi topik tetap _disjoint_ seperti seed terbaru atau dibuat kumulatif seperti segmentasi kedalaman masih perlu dikonfirmasi kepada pembimbing; naskah ini memakai konfigurasi topik yang _disjoint_. Formulir penelitian memiliki aturan integritas: pre-test dan post-test harus form yang belum dipakai di assignment lain, audiens form harus mencakup kedua kelompok, dan post-test tidak dapat dikirim sebelum learner map siswa dikirim. Sebelum pengambilan data, instrumen final dibekukan. Butir yang saat ini dimuat pada seed platform adalah kit uji alur untuk memastikan mekanisme form, skoring, dan ekspor berjalan. Butir final yang telah divalidasi ditempatkan pada tiga form sebelum eksperimen, dan perubahan butir setelah eksperimen dimulai tidak diperbolehkan. Segmentasi, goal map, dan kit juga dibekukan agar perbedaan hasil dapat diatribusikan pada model segmentasi, bukan pada perubahan materi di tengah penelitian.
 
 ## 3.7. Tahapan Penelitian
 
@@ -136,18 +136,18 @@ Skenario penelitian dirancang dalam dua sesi. Sesi pertama berlangsung sekitar 8
 
 **Tabel 3.4: Skenario penelitian**
 
-| Sesi | Tahap | Kegiatan | Durasi |
-| --- | --- | --- | --- |
-| 1 | Pembukaan | Penjelasan tujuan, prosedur, etika, login, dan tutorial singkat kanvas | 10 menit |
-| 1 | Pretest | Pretest 5 butir melalui modul form; gerbang akses ke kanvas | 10 menit |
-| 1 | Membaca | Membaca teks Rantai Makanan pada halaman assignment | 10 menit |
-| 1 | Rekonstruksi | Menyusun learner map dengan kit dan segmen sesuai kelompok; satu kali submit | 30 menit |
-| 1 | Posttest | Posttest 5 butir melalui modul form; hanya dapat dikirim setelah learner map terkirim | 10 menit |
-| 1 | Kuesioner | Kuesioner persepsi 7 butir + 1 pertanyaan terbuka dan TAM 6 butir | 10 menit |
-| 2 | Delayed posttest | Tes retensi 5 butir, tujuh hari setelah sesi pertama | 10 menit |
-| 2 | Penutup | Penjelasan singkat tujuan penelitian dan ucapan terima kasih | 5 menit |
+| Sesi | Tahap            | Kegiatan                                                                              | Durasi   |
+| ---- | ---------------- | ------------------------------------------------------------------------------------- | -------- |
+| 1    | Pembukaan        | Penjelasan tujuan, prosedur, etika, login, dan tutorial singkat kanvas                | 10 menit |
+| 1    | Pretest          | Pretest 5 butir melalui modul form; gerbang akses ke kanvas                           | 10 menit |
+| 1    | Membaca          | Membaca teks Rantai Makanan pada halaman assignment                                   | 10 menit |
+| 1    | Rekonstruksi     | Menyusun learner map dengan kit dan segmen sesuai kelompok; satu kali submit          | 30 menit |
+| 1    | Posttest         | Posttest 5 butir melalui modul form; hanya dapat dikirim setelah learner map terkirim | 10 menit |
+| 1    | Kuesioner        | Kuesioner persepsi 7 butir + 1 pertanyaan terbuka dan TAM 6 butir                     | 10 menit |
+| 2    | Delayed posttest | Tes retensi 5 butir, tujuh hari setelah sesi pertama                                  | 10 menit |
+| 2    | Penutup          | Penjelasan singkat tujuan penelitian dan ucapan terima kasih                          | 5 menit  |
 
-Sebelum sesi pertama, peneliti memastikan setiap akun siswa sudah tertaut ke cohort yang benar dan memiliki `study_group` yang sesuai. Assignment penelitian dipetakan melalui fitur Pemetaan kelompok belajar: Grup Control ke Segmentasi Topik dan Grup Experiment ke Segmentasi Kedalaman. Aplikasi mengizinkan penempatan jenis segmentasi ke kelompok dibalik asalkan konsisten sejak awal; penelitian ini menetapkan pemetaan tersebut. Dengan pemetaan tersebut, kedua kelompok mengerjakan peta konsep dan siswa tidak melihat pemilih konfigurasi; setiap siswa langsung memperoleh konfigurasi kelompoknya dengan kebijakan *pinned*. Pada eksperimen utama, opsi menampilkan seluruh peta tanpa segmen dinonaktifkan agar perlakuan tetap terjaga.
+Sebelum sesi pertama, peneliti memastikan setiap akun siswa sudah tertaut ke cohort yang benar dan memiliki `study_group` yang sesuai. Assignment penelitian dipetakan melalui fitur Pemetaan kelompok belajar: Grup Control ke Segmentasi Topik dan Grup Experiment ke Segmentasi Kedalaman. Aplikasi mengizinkan penempatan jenis segmentasi ke kelompok dibalik asalkan konsisten sejak awal; penelitian ini menetapkan pemetaan tersebut. Dengan pemetaan tersebut, kedua kelompok mengerjakan peta konsep dan siswa tidak melihat pemilih konfigurasi; setiap siswa langsung memperoleh konfigurasi kelompoknya dengan kebijakan _pinned_. Pada eksperimen utama, opsi menampilkan seluruh peta tanpa segmen dinonaktifkan agar perlakuan tetap terjaga.
 
 Setelah pre-test pertama dikirim, pemetaan kelompok, formulir, dan segmen pada assignment terkunci. Halaman detail assignment menampilkan bahwa pemetaan grup dan formulir terkunci sejak pre-test pertama dikirim; tombol Edit Segmentation dan Edit Forms dinonaktifkan, dan perubahan melalui tab lain atau permintaan langsung tetap ditolak server serta trigger basis data. Penguncian ini memastikan kelompok dan konfigurasi yang tercatat tidak berubah selama penelitian. Tampilan assignment yang terkunci setelah pre-test pertama ditunjukkan pada Gambar 3.4.
 
@@ -163,7 +163,7 @@ Selama rekonstruksi, kedua kelompok tidak menerima diagnosis benar atau salah. P
 
 Setelah submit, siswa mengerjakan posttest 5 butir, lalu kuesioner persepsi dan TAM. Urutan kedua kuesioner sama untuk semua siswa. Posttest tidak dapat dikirim sebelum learner map siswa dikirim, sehingga alur pre-test, rekonstruksi, post-test, dan kuesioner terjaga. Pada sesi kedua, tujuh hari kemudian, siswa mengerjakan delayed posttest 5 butir di laboratorium yang sama dengan pengawasan guru. Siswa tidak diberi materi atau pengingat tentang isi peta sebelum delayed posttest. Jika siswa berhalangan, sesi susulan dijadwalkan dalam 48 jam; jeda aktual dicatat.
 
-Kepatuhan terhadap perlakuan diperiksa melalui tiga indikator: konfigurasi yang tercatat harus *pinned* dan sesuai dengan kelompok pada potret `study_participants`, jumlah segmen yang dikunjungi, dan total waktu aktivitas segmen. Platform tidak mengunci urutan segmen, sehingga siswa dapat meninjau segmen sebelumnya atau berpindah ke segmen berikutnya. Karena itu, kepatuhan tidak dinilai dari urutan yang kaku, melainkan dari apakah siswa benar-benar bekerja di dalam segmen dan menyelesaikan rekonstruksi. Siswa yang tidak membuka seluruh segmen tetap dianalisis pada analisis utama, tetapi kasusnya ditandai dan dibahas sebagai variasi pelaksanaan.
+Kepatuhan terhadap perlakuan diperiksa melalui tiga indikator: konfigurasi yang tercatat harus _pinned_ dan sesuai dengan kelompok pada potret `study_participants`, jumlah segmen yang dikunjungi, dan total waktu aktivitas segmen. Platform tidak mengunci urutan segmen, sehingga siswa dapat meninjau segmen sebelumnya atau berpindah ke segmen berikutnya. Karena itu, kepatuhan tidak dinilai dari urutan yang kaku, melainkan dari apakah siswa benar-benar bekerja di dalam segmen dan menyelesaikan rekonstruksi. Siswa yang tidak membuka seluruh segmen tetap dianalisis pada analisis utama, tetapi kasusnya ditandai dan dibahas sebagai variasi pelaksanaan.
 
 ## 3.9. Teknik Analisis Data
 
@@ -171,7 +171,7 @@ Analisis data mengikuti rencana yang ditetapkan sebelum pengumpulan data. Penguj
 
 ### 3.9.1. Pemeriksaan Data dan Uji Prasyarat
 
-Data mentah diperiksa sebelum dianalisis. Baris dengan status *not_started*, duplikat akun, atau konfigurasi yang tidak sesuai dengan kelompok ditandai. Siswa yang tidak menyelesaikan pretest, tidak mengirim learner map, atau tidak mengerjakan posttest dikeluarkan dari analisis utama; jumlah dan alasannya dilaporkan. Untuk delayed posttest, siswa yang tidak hadir tetap masuk analisis posttest, tetapi tidak masuk analisis retensi. Perbandingan skor pretest dan posttest antara siswa yang lengkap dan tidak lengkap dilaporkan untuk menilai potensi bias atrisi.
+Data mentah diperiksa sebelum dianalisis. Baris dengan status _not_started_, duplikat akun, atau konfigurasi yang tidak sesuai dengan kelompok ditandai. Siswa yang tidak menyelesaikan pretest, tidak mengirim learner map, atau tidak mengerjakan posttest dikeluarkan dari analisis utama; jumlah dan alasannya dilaporkan. Untuk delayed posttest, siswa yang tidak hadir tetap masuk analisis posttest, tetapi tidak masuk analisis retensi. Perbandingan skor pretest dan posttest antara siswa yang lengkap dan tidak lengkap dilaporkan untuk menilai potensi bias atrisi.
 
 Status kelengkapan peserta (Participant Completeness) dibaca dari ekspor dan Sheet Analytics. Token yang mungkin muncul adalah `complete`, `not_started`, `missing_pre_test`, `missing_map`, `missing_post_test`, `missing_delayed_test`, dan `possible_dropout`; Research Dashboard mengelompokkannya menjadi `complete`, `incomplete`, `not_started`, dan `possible_dropout`. Peserta dinyatakan `complete` hanya bila pre-test, learner map final (bukan draf), post-test, dan delayed test (bila ditautkan) tersedia. Siswa yang hanya mengerjakan pre-test tetap muncul dengan skor pre-test dan status tidak lengkap; draf tidak dihitung sebagai skor final.
 
@@ -179,23 +179,23 @@ Statistik deskriptif disajikan per kelompok dalam bentuk jumlah, rata-rata, simp
 
 Normalitas distribusi diperiksa dengan Shapiro–Wilk per kelompok, dilengkapi grafik Q-Q dan nilai skewness. Homogenitas varians diperiksa dengan Levene. Untuk ANCOVA, homogenitas kemiringan regresi diuji melalui interaksi kelompok dan pretest; jika interaksi signifikan, asumsi kemiringan sejajar dilanggar dan ANCOVA tidak ditafsirkan sebagai efek kelompok yang tunggal (Field, 2018). Independensi pengamatan dibahas melalui desain, karena siswa berada dalam kelas yang sama; efek kelas yang tidak dapat dipisahkan dari perlakuan diakui sebagai batasan.
 
-Jika normalitas residual terganggu, inferensi ANCOVA menggunakan *bootstrap* 5.000 replikasi. Jika homogenitas varians terganggu, uji Welch dipakai untuk perbandingan dua kelompok. Jika data berbentuk ordinal atau sangat miring, Mann–Whitney U menjadi uji utama. Outlier diperiksa dengan boxplot dan jarak Cook; outlier tidak dihapus secara otomatis, tetapi dianalisis dengan dan tanpa outlier sebagai pemeriksaan sensitivitas. Keputusan analisis didasarkan pada pola pemeriksaan ini, bukan pada satu nilai *p*.
+Jika normalitas residual terganggu, inferensi ANCOVA menggunakan _bootstrap_ 5.000 replikasi. Jika homogenitas varians terganggu, uji Welch dipakai untuk perbandingan dua kelompok. Jika data berbentuk ordinal atau sangat miring, Mann–Whitney U menjadi uji utama. Outlier diperiksa dengan boxplot dan jarak Cook; outlier tidak dihapus secara otomatis, tetapi dianalisis dengan dan tanpa outlier sebagai pemeriksaan sensitivitas. Keputusan analisis didasarkan pada pola pemeriksaan ini, bukan pada satu nilai _p_.
 
 ### 3.9.2. Analisis per Hipotesis
 
-H1 diuji dengan ANCOVA pada skor posttest dan delayed posttest, dengan kelompok sebagai faktor dan pretest sebagai kovariat. Model yang dipakai adalah posttest = konstanta + kelompok + pretest + galat; model yang sama diterapkan pada delayed posttest. Dari model ini dilaporkan rata-rata terkoreksi, selisih rata-rata antarkelompok, interval kepercayaan 95%, nilai *p*, dan partial eta-squared. Karena H1 mencakup dua hasil, nilai *p* dikoreksi dengan prosedur Holm dalam keluarga uji H1; nilai *p* tanpa koreksi dilaporkan sebagai informasi tambahan. Jika asumsi ANCOVA tidak terpenuhi, hasil *bootstrap* atau uji Welch pada skor perubahan (posttest dikurangi pretest) dilaporkan sebagai analisis sensitivitas, bukan sebagai pengganti yang disembunyikan.
+H1 diuji dengan ANCOVA pada skor posttest dan delayed posttest, dengan kelompok sebagai faktor dan pretest sebagai kovariat. Model yang dipakai adalah posttest = konstanta + kelompok + pretest + galat; model yang sama diterapkan pada delayed posttest. Dari model ini dilaporkan rata-rata terkoreksi, selisih rata-rata antarkelompok, interval kepercayaan 95%, nilai _p_, dan partial eta-squared. Karena H1 mencakup dua hasil, nilai _p_ dikoreksi dengan prosedur Holm dalam keluarga uji H1; nilai _p_ tanpa koreksi dilaporkan sebagai informasi tambahan. Jika asumsi ANCOVA tidak terpenuhi, hasil _bootstrap_ atau uji Welch pada skor perubahan (posttest dikurangi pretest) dilaporkan sebagai analisis sensitivitas, bukan sebagai pengganti yang disembunyikan.
 
 H2 diuji dengan membandingkan map score antarkelompok menggunakan Welch's t-test bila distribusi cukup normal, atau Mann–Whitney U bila tidak. Ukuran efek dilaporkan sebagai Cohen's d untuk uji parametrik atau korelasi peringkat (rank-biserial) untuk uji nonparametrik. Karena map score diukur setelah perlakuan dan dapat dipengaruhi kemampuan awal, ANCOVA dengan pretest juga dilaporkan sebagai analisis sensitivitas. Hasil H2 ditafsirkan sebagai kualitas rekonstruksi pada saat pengiriman, bukan sebagai hasil belajar jangka panjang.
 
-H3 diuji dengan membandingkan waktu rekonstruksi. Karena waktu biasanya miring ke kanan, Mann–Whitney U dengan median dan rentang antarkuartil dipakai sebagai uji utama; Welch's t-test dilaporkan sebagai pendukung bila distribusi waktu mendekati normal. Ukuran efek nonparametrik dilaporkan bersama selisih median. Waktu rekonstruksi memiliki batas 30 menit; siswa yang tidak menyelesaikan pengiriman dalam batas tersebut ditandai sebagai kasus terpotong (*censored*) dan tidak diberi nilai waktu 30 menit secara arbitrer. Jika proporsi kasus terpotong berbeda antarkelompok, H3 ditafsirkan dengan hati-hati dan analisis sensitivitas tanpa kasus terpotong dilaporkan.
+H3 diuji dengan membandingkan waktu rekonstruksi. Karena waktu biasanya miring ke kanan, Mann–Whitney U dengan median dan rentang antarkuartil dipakai sebagai uji utama; Welch's t-test dilaporkan sebagai pendukung bila distribusi waktu mendekati normal. Ukuran efek nonparametrik dilaporkan bersama selisih median. Waktu rekonstruksi memiliki batas 30 menit; siswa yang tidak menyelesaikan pengiriman dalam batas tersebut ditandai sebagai kasus terpotong (_censored_) dan tidak diberi nilai waktu 30 menit secara arbitrer. Jika proporsi kasus terpotong berbeda antarkelompok, H3 ditafsirkan dengan hati-hati dan analisis sensitivitas tanpa kasus terpotong dilaporkan.
 
-H4 diuji dengan membandingkan skor PU dan PEoU antarkelompok. Kedua konstruk dianalisis terpisah karena mengukur hal yang berbeda; skor total TAM tidak dijumlahkan. Mann–Whitney U dipakai sebagai uji utama untuk data Likert, dengan median, rentang antarkuartil, dan rank-biserial sebagai ukuran efek. Jika distribusi skor cukup normal dan varians homogen, Welch's t-test dilaporkan sebagai pendukung. Karena ada dua konstruk dalam H4, nilai *p* dikoreksi Holm. Rata-rata dan median per butir dilaporkan untuk melihat butir mana yang paling berbeda, tetapi perbandingan per butir bersifat eksploratif dan tidak menggantikan uji konstruk.
+H4 diuji dengan membandingkan skor PU dan PEoU antarkelompok. Kedua konstruk dianalisis terpisah karena mengukur hal yang berbeda; skor total TAM tidak dijumlahkan. Mann–Whitney U dipakai sebagai uji utama untuk data Likert, dengan median, rentang antarkuartil, dan rank-biserial sebagai ukuran efek. Jika distribusi skor cukup normal dan varians homogen, Welch's t-test dilaporkan sebagai pendukung. Karena ada dua konstruk dalam H4, nilai _p_ dikoreksi Holm. Rata-rata dan median per butir dilaporkan untuk melihat butir mana yang paling berbeda, tetapi perbandingan per butir bersifat eksploratif dan tidak menggantikan uji konstruk.
 
 Kuesioner persepsi tujuh butir dianalisis secara deskriptif per butir. Butir-butir tersebut tidak dijumlahkan menjadi satu skor karena mencakup dimensi yang berbeda, sehingga Cronbach's alpha tidak dipakai sebagai syarat analisis utama. Jawaban pertanyaan terbuka dianalisis dengan analisis tematik Braun dan Clarke (2006). Kutipan yang dipilih mewakili tema dan disajikan bersama kode kelompok, bukan sebagai bukti statistik. Analisis tematik dipakai untuk menjelaskan mengapa perbedaan proses atau skor muncul, bukan untuk menguji hipotesis baru.
 
 ### 3.9.3. Pemeriksaan Manipulasi dan Kualitas Perlakuan
 
-Pemeriksaan manipulasi dilakukan sebelum analisis hipotesis. Pertama, konfigurasi yang tercatat pada dataset harus *pinned* dan sesuai dengan kelompok pada potret `study_participants` yang dibuat saat pre-test pertama. Jika ada siswa yang tercatat *chosen* atau *full*, kasus tersebut ditandai; jika jumlahnya kecil, siswa tetap dianalisis sebagai bagian dari kelompok sesuai potret (analisis *intention-to-treat*), dan analisis *per-protocol* tanpa kasus tersebut dilaporkan sebagai sensitivitas. Kedua, jumlah segmen yang dikunjungi dan total waktu aktivitas segmen dibandingkan antarkelompok. Kelompok Segmentasi Kedalaman diharapkan menunjukkan aktivitas segmen yang lebih bersambung karena lapisannya bertumpuk; namun indikator ini tidak dipakai sebagai bukti keberhasilan belajar, hanya sebagai bukti bahwa perlakuan dijalankan.
+Pemeriksaan manipulasi dilakukan sebelum analisis hipotesis. Pertama, konfigurasi yang tercatat pada dataset harus _pinned_ dan sesuai dengan kelompok pada potret `study_participants` yang dibuat saat pre-test pertama. Jika ada siswa yang tercatat _chosen_ atau _full_, kasus tersebut ditandai; jika jumlahnya kecil, siswa tetap dianalisis sebagai bagian dari kelompok sesuai potret (analisis _intention-to-treat_), dan analisis _per-protocol_ tanpa kasus tersebut dilaporkan sebagai sensitivitas. Kedua, jumlah segmen yang dikunjungi dan total waktu aktivitas segmen dibandingkan antarkelompok. Kelompok Segmentasi Kedalaman diharapkan menunjukkan aktivitas segmen yang lebih bersambung karena lapisannya bertumpuk; namun indikator ini tidak dipakai sebagai bukti keberhasilan belajar, hanya sebagai bukti bahwa perlakuan dijalankan.
 
 Ketiga, kepatuhan terhadap alur kumulatif tidak dipaksakan oleh sistem. Platform tidak mengunci urutan segmen, sehingga siswa dapat membuka segmen berikutnya lebih awal atau kembali ke segmen sebelumnya. Karena log yang tersedia adalah jumlah segmen dan total waktu, bukan rekaman urutan penuh, kepatuhan dinilai dari kombinasi instruksi, jumlah segmen yang dibuka, dan waktu aktivitas. Keterbatasan ini dinyatakan pada Subbab 3.11. Keempat, waktu rekonstruksi yang mencapai batas 30 menit diperiksa; jika banyak siswa mencapai batas, skor waktu tidak dapat ditafsirkan sebagai waktu penyelesaian yang wajar.
 
@@ -205,24 +205,24 @@ Metrik yang dilaporkan dirangkum pada Tabel 3.5. Setiap metrik memiliki sumber d
 
 **Tabel 3.5: Metrik evaluasi dan penggunaannya**
 
-| Metrik | Sumber data | Definisi atau rumus | Digunakan untuk |
-| --- | --- | --- | --- |
-| Skor pretest | Form pretest | Jumlah jawaban benar dibagi 5, dikali 100 | Kovariat dan pemeriksaan kesetaraan awal |
-| Skor posttest | Form posttest | Jumlah jawaban benar dibagi 5, dikali 100 | H1 |
-| Skor delayed posttest | Form delayed test | Jumlah jawaban benar dibagi 5, dikali 100 | H1 retensi |
-| Gain | Ekspor Pre/Post Gain | Posttest dikurangi pretest | Deskripsi perubahan |
-| Normalized gain (Hake) | Ekspor Pre/Post Gain | (post − pre) / (100 − pre); kosong bila pre = 100 | Deskripsi perubahan relatif |
-| Perubahan retensi | Posttest dan delayed test | Skor delayed dikurangi skor posttest; nilai negatif menunjukkan penurunan | Deskripsi retensi |
-| Map score | Diagnosis LearnMap | Jumlah proposisi benar dibagi 14, dikali 100 | H2 |
-| Correct, missing, excessive | Diagnosis LearnMap | Jumlah proposisi yang benar, hilang, dan berlebih | Diagnosis deskriptif |
-| Waktu rekonstruksi | Learner map | Waktu submit dikurangi waktu interaksi pertama, dalam detik | H3 |
-| Segmen dikunjungi | Log aktivitas | Jumlah segmen unik yang dibuka siswa (0–4) | Pemeriksaan manipulasi |
-| Waktu aktivitas segmen | Log aktivitas | Total waktu di dalam segmen, dalam detik | Pemeriksaan manipulasi |
-| Skor PU dan PEoU | Form TAM | Median dan rata-rata tiga butir per konstruk, skala 1–5 | H4 |
-| Persepsi segmentasi | Form kuesioner | Tujuh butir Likert dan satu jawaban terbuka | Deskripsi dan analisis tematik |
-| Kelengkapan peserta | Sheet Analytics dan ekspor | `complete`, `incomplete`, `not_started`, `possible_dropout`; token ketidaklengkapan | Pemeriksaan kualitas data |
+| Metrik                      | Sumber data                | Definisi atau rumus                                                                 | Digunakan untuk                          |
+| --------------------------- | -------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------- |
+| Skor pretest                | Form pretest               | Jumlah jawaban benar dibagi 5, dikali 100                                           | Kovariat dan pemeriksaan kesetaraan awal |
+| Skor posttest               | Form posttest              | Jumlah jawaban benar dibagi 5, dikali 100                                           | H1                                       |
+| Skor delayed posttest       | Form delayed test          | Jumlah jawaban benar dibagi 5, dikali 100                                           | H1 retensi                               |
+| Gain                        | Ekspor Pre/Post Gain       | Posttest dikurangi pretest                                                          | Deskripsi perubahan                      |
+| Normalized gain (Hake)      | Ekspor Pre/Post Gain       | (post − pre) / (100 − pre); kosong bila pre = 100                                   | Deskripsi perubahan relatif              |
+| Perubahan retensi           | Posttest dan delayed test  | Skor delayed dikurangi skor posttest; nilai negatif menunjukkan penurunan           | Deskripsi retensi                        |
+| Map score                   | Diagnosis LearnMap         | Jumlah proposisi benar dibagi 14, dikali 100                                        | H2                                       |
+| Correct, missing, excessive | Diagnosis LearnMap         | Jumlah proposisi yang benar, hilang, dan berlebih                                   | Diagnosis deskriptif                     |
+| Waktu rekonstruksi          | Learner map                | Waktu submit dikurangi waktu interaksi pertama, dalam detik                         | H3                                       |
+| Segmen dikunjungi           | Log aktivitas              | Jumlah segmen unik yang dibuka siswa (0–4)                                          | Pemeriksaan manipulasi                   |
+| Waktu aktivitas segmen      | Log aktivitas              | Total waktu di dalam segmen, dalam detik                                            | Pemeriksaan manipulasi                   |
+| Skor PU dan PEoU            | Form TAM                   | Median dan rata-rata tiga butir per konstruk, skala 1–5                             | H4                                       |
+| Persepsi segmentasi         | Form kuesioner             | Tujuh butir Likert dan satu jawaban terbuka                                         | Deskripsi dan analisis tematik           |
+| Kelengkapan peserta         | Sheet Analytics dan ekspor | `complete`, `incomplete`, `not_started`, `possible_dropout`; token ketidaklengkapan | Pemeriksaan kualitas data                |
 
-Seluruh nilai *p* dilaporkan hingga tiga angka desimal dan tidak ditulis sebagai 0,000. Ukuran efek dilaporkan bersama interval kepercayaan bila tersedia. Untuk Cohen's d, acuan kecil, sedang, dan besar masing-masing 0,20, 0,50, dan 0,80; untuk partial eta-squared, acuan 0,01, 0,06, dan 0,14. Acuan ini hanya alat bantu interpretasi, bukan ambang keberhasilan. Temuan yang tidak signifikan tetap dilaporkan bersama estimasi efek dan intervalnya, karena dapat menunjukkan bahwa perbedaan yang ada terlalu kecil atau data terlalu terbatas untuk dideteksi.
+Seluruh nilai _p_ dilaporkan hingga tiga angka desimal dan tidak ditulis sebagai 0,000. Ukuran efek dilaporkan bersama interval kepercayaan bila tersedia. Untuk Cohen's d, acuan kecil, sedang, dan besar masing-masing 0,20, 0,50, dan 0,80; untuk partial eta-squared, acuan 0,01, 0,06, dan 0,14. Acuan ini hanya alat bantu interpretasi, bukan ambang keberhasilan. Temuan yang tidak signifikan tetap dilaporkan bersama estimasi efek dan intervalnya, karena dapat menunjukkan bahwa perbedaan yang ada terlalu kecil atau data terlalu terbatas untuk dideteksi.
 
 ## 3.10. Etika Penelitian
 
@@ -234,7 +234,7 @@ Peneliti tidak memberikan bantuan materi selama tes dan tidak memberikan insenti
 
 Penelitian ini memiliki sejumlah batasan yang perlu diperhitungkan saat menafsirkan hasil. Pertama, sampel diambil secara purposif dari dua kelas di satu sekolah mitra, bukan secara acak dari populasi luas. Penugasan kondisi dilakukan dengan undian pada tingkat kelas, tetapi hanya ada satu kelas per kondisi. Aplikasi LearnMap sendiri tidak mengacak kelompok; `study_group` ditetapkan guru atau admin sebelum pre-test. Akibatnya, efek kelas, jadwal, dan karakteristik guru tidak dapat dipisahkan sepenuhnya dari efek perlakuan. Pretest dan kontrol prosedur mengurangi ancaman ini, tetapi tidak menghilangkannya; generalisasi hasil terbatas pada konteks yang diuji.
 
-Kedua, perlakuan yang dibandingkan adalah model segmentasi secara holistik. Konfigurasi Segmentasi Topik dan Segmentasi Kedalaman berbeda pada basis pemotongan sekaligus pada sifat *disjoint* versus kumulatif. Penelitian ini tidak dapat memisahkan berapa besar efek berasal dari basis pemotongan dan berapa besar dari sifat kumulatif. Karena itu, kesimpulan berbentuk perbandingan model, bukan penjelasan tentang komponen mana yang paling berpengaruh. Selain itu, validitas semantik pembagian topik bergantung pada peninjauan guru dan pembimbing, bukan hanya validasi struktur oleh server.
+Kedua, perlakuan yang dibandingkan adalah model segmentasi secara holistik. Konfigurasi Segmentasi Topik dan Segmentasi Kedalaman berbeda pada basis pemotongan sekaligus pada sifat _disjoint_ versus kumulatif. Penelitian ini tidak dapat memisahkan berapa besar efek berasal dari basis pemotongan dan berapa besar dari sifat kumulatif. Karena itu, kesimpulan berbentuk perbandingan model, bukan penjelasan tentang komponen mana yang paling berpengaruh. Selain itu, validitas semantik pembagian topik bergantung pada peninjauan guru dan pembimbing, bukan hanya validasi struktur oleh server.
 
 Ketiga, penelitian tidak memakai kelompok tanpa perlakuan. Kedua kelompok sama-sama menggunakan Kit-Build dan platform LearnMap; yang berbeda hanya segmentasinya. Hasil penelitian tidak dapat dipakai untuk menyimpulkan bahwa Kit-Build lebih baik daripada pembelajaran konvensional, karena pertanyaan tersebut tidak diuji di sini. Perbandingan hanya berlaku untuk dua model segmentasi pada konteks Kit-Build.
 
@@ -250,40 +250,40 @@ Rencana jadwal penelitian selama empat pekan dirangkum pada Tabel 3.6. Pekan ket
 
 **Tabel 3.6: Jadwal penelitian**
 
-| Kegiatan | Pekan 1 | Pekan 2 | Pekan 3 | Pekan 4 |
-| --- | --- | --- | --- | --- |
-| Studi literatur dan pemantapan desain | V |  |  |  |
-| Penyusunan dan finalisasi instrumen | V | V |  |  |
-| Finalisasi platform dan materi Rantai Makanan | V | V |  |  |
-| Validasi ahli dan uji coba instrumen |  | V |  |  |
-| Pilot teknis 2–4 siswa dan verifikasi data |  | V |  |  |
-| Revisi instrumen dan platform |  | V | V |  |
-| Seleksi peserta dan penugasan kelas |  |  | V |  |
-| Sesi 1: pretest, rekonstruksi, posttest, kuesioner |  |  | V |  |
-| Sesi 2: delayed posttest |  |  |  | V |
-| Ekstraksi dan analisis data |  |  |  | V |
-| Penyusunan laporan dan pembahasan |  |  | V | V |
+| Kegiatan                                           | Pekan 1 | Pekan 2 | Pekan 3 | Pekan 4 |
+| -------------------------------------------------- | ------- | ------- | ------- | ------- |
+| Studi literatur dan pemantapan desain              | V       |         |         |         |
+| Penyusunan dan finalisasi instrumen                | V       | V       |         |         |
+| Finalisasi platform dan materi Rantai Makanan      | V       | V       |         |         |
+| Validasi ahli dan uji coba instrumen               |         | V       |         |         |
+| Pilot teknis 2–4 siswa dan verifikasi data         |         | V       |         |         |
+| Revisi instrumen dan platform                      |         | V       | V       |         |
+| Seleksi peserta dan penugasan kelas                |         |         | V       |         |
+| Sesi 1: pretest, rekonstruksi, posttest, kuesioner |         |         | V       |         |
+| Sesi 2: delayed posttest                           |         |         |         | V       |
+| Ekstraksi dan analisis data                        |         |         |         | V       |
+| Penyusunan laporan dan pembahasan                  |         |         | V       | V       |
 
 Jadwal dapat bergeser mengikuti kalender sekolah, izin, dan ketersediaan laboratorium. Jika pelaksanaan sesi pertama bergeser, delayed posttest dan analisis ikut bergeser dengan jeda yang tetap dijaga. Perubahan yang memengaruhi jumlah sesi, urutan perlakuan, atau instrumen dilaporkan kepada pembimbing dan dicatat sebagai penyimpangan prosedur.
 
 ## 3.13. Ringkasan Bab
 
-Bab ini menjelaskan metodologi penelitian untuk membandingkan kedua konfigurasi segmentasi. Penelitian menggunakan desain kuasi-eksperimen *nonequivalent control group design* dengan dua kelas utuh, pretest, posttest, delayed posttest, dan penugasan kelas melalui undian. Sekitar 60 siswa dari dua kelas paralel berpartisipasi, dengan kelas control memakai Segmentasi Topik dan kelas experiment memakai Segmentasi Kedalaman pada goal map Rantai Makanan yang sama (13 konsep, 14 proposisi, empat segmen).
+Bab ini menjelaskan metodologi penelitian untuk membandingkan kedua konfigurasi segmentasi. Penelitian menggunakan desain kuasi-eksperimen _nonequivalent control group design_ dengan dua kelas utuh, pretest, posttest, delayed posttest, dan penugasan kelas melalui undian. Sekitar 60 siswa dari dua kelas paralel berpartisipasi, dengan kelas control memakai Segmentasi Topik dan kelas experiment memakai Segmentasi Kedalaman pada goal map Rantai Makanan yang sama (13 konsep, 14 proposisi, empat segmen).
 
 Data dikumpulkan melalui Sheet Analytics dan ekspor LearnMap (Export Pre/Post Gain, Export Anonymous Dataset), ekspor form, dan log aktivitas segmen, lalu dianalisis menggunakan statistik deskriptif, pemeriksaan asumsi, ANCOVA untuk H1, Welch's t-test atau Mann–Whitney U untuk H2–H4, koreksi Holm, ukuran efek, dan analisis tematik untuk jawaban terbuka. Prosedur mencakup validasi instrumen dan uji coba, pilot teknis 2–4 siswa, penguncian assignment setelah pre-test pertama, skenario dua sesi, pemeriksaan manipulasi, dan jadwal empat pekan. Etika penelitian dan batasan metodologis dinyatakan untuk membatasi interpretasi hasil.
 
 # DAFTAR PUSTAKA
 
-Braun, V., dan Clarke, V. (2006). Using thematic analysis in psychology. *Qualitative Research in Psychology*, *3*(2), 77–101. https://doi.org/10.1191/1478088706qp063oa
+Braun, V., dan Clarke, V. (2006). Using thematic analysis in psychology. _Qualitative Research in Psychology_, _3_(2), 77–101. https://doi.org/10.1191/1478088706qp063oa
 
-Cohen, L., Manion, L., dan Morrison, K. (2018). *Research methods in education* (edisi ke-8). Routledge. https://doi.org/10.4324/9781315456539
+Cohen, L., Manion, L., dan Morrison, K. (2018). _Research methods in education_ (edisi ke-8). Routledge. https://doi.org/10.4324/9781315456539
 
-Creswell, J. W., dan Creswell, J. D. (2018). *Research design: Qualitative, quantitative, and mixed methods approaches* (edisi ke-5). SAGE.
+Creswell, J. W., dan Creswell, J. D. (2018). _Research design: Qualitative, quantitative, and mixed methods approaches_ (edisi ke-5). SAGE.
 
-Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests. *Psychometrika*, *16*(3), 297–334. https://doi.org/10.1007/BF02310555
+Cronbach, L. J. (1951). Coefficient alpha and the internal structure of tests. _Psychometrika_, _16_(3), 297–334. https://doi.org/10.1007/BF02310555
 
-Davis, F. D. (1989). Perceived Usefulness, Perceived Ease of Use, and User Acceptance of Information Technology. *MIS Quarterly*, *13*(3), 319–340. https://doi.org/10.2307/249008
+Davis, F. D. (1989). Perceived Usefulness, Perceived Ease of Use, and User Acceptance of Information Technology. _MIS Quarterly_, _13_(3), 319–340. https://doi.org/10.2307/249008
 
-Faul, F., Erdfelder, E., Lang, A.-G., dan Buchner, A. (2007). G\*Power 3: A flexible statistical power analysis program for the social, behavioral, and biomedical sciences. *Behavior Research Methods*, *39*(2), 175–191. https://doi.org/10.3758/BF03193146
+Faul, F., Erdfelder, E., Lang, A.-G., dan Buchner, A. (2007). G\*Power 3: A flexible statistical power analysis program for the social, behavioral, and biomedical sciences. _Behavior Research Methods_, _39_(2), 175–191. https://doi.org/10.3758/BF03193146
 
-Field, A. (2018). *Discovering statistics using IBM SPSS Statistics* (edisi ke-5). SAGE.
+Field, A. (2018). _Discovering statistics using IBM SPSS Statistics_ (edisi ke-5). SAGE.
