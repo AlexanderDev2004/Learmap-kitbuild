@@ -10,6 +10,8 @@ Andoko, B. S., Hayashi, Y., Hirashima, T., dan Asri, A. N. (2020). Improving Eng
 
 Braun, V., dan Clarke, V. (2006). Using thematic analysis in psychology. _Qualitative Research in Psychology_, _3_(2), 77–101. https://doi.org/10.1191/1478088706qp063oa
 
+Cañas, A. J., Novak, J. D., dan Reiska, P. (2012). Freedom vs. restriction of content and structure during concept mapping: Possibilities and limitations for construction and assessment. Dalam _Concept Maps: Theory, Methodology, Technology — Proceedings of the Fifth International Conference on Concept Mapping_. University of Malta. https://cmc.ihmc.us/cmc2012papers/cmc2012-p192.pdf
+
 Cohen, L., Manion, L., dan Morrison, K. (2018). _Research methods in education_ (edisi ke-8). Routledge. https://doi.org/10.4324/9781315456539
 
 Creswell, J. W., dan Creswell, J. D. (2018). _Research design: Qualitative, quantitative, and mixed methods approaches_ (edisi ke-5). SAGE.
@@ -34,9 +36,13 @@ Mayer, R. E. (2021). _Multimedia learning_ (edisi ke-3). Cambridge University Pr
 
 Nesbit, J. C., dan Adesope, O. O. (2006). Learning with concept and knowledge maps: A meta-analysis. _Review of Educational Research_, _76_(3), 413–448. https://doi.org/10.3102/00346543076003413
 
+Novak, J. D. (1990). Concept mapping: A useful tool for science education. _Journal of Research in Science Teaching_, _27_(10), 937–949. https://doi.org/10.1002/tea.3660271003
+
 Novak, J. D., dan Gowin, D. B. (1984). _Learning how to learn_. Cambridge University Press.
 
 Nurmaya, Pinandito, A., Hayashi, Y., dan Hirashima, T. (2023). Promoting students' higher order thinking with concept map recomposition. _IEICE Transactions on Information and Systems_, _E106.D_(8), 1262–1274. https://doi.org/10.1587/transinf.2022EDP7203
+
+Paas, F. G. W. C., dan Van Merriënboer, J. J. G. (1993). The efficiency of instructional conditions: An approach to combine mental effort and performance measures. _Human Factors_, _35_(4), 737–743. https://doi.org/10.1177/001872089303500412
 
 Pailai, J., Wunnasri, W., Yoshida, K., Hayashi, Y., dan Hirashima, T. (2017). The practical use of Kit-Build concept map on formative assessment. _Research and Practice in Technology Enhanced Learning_, _12_, 20. https://doi.org/10.1186/s41039-017-0060-x
 
