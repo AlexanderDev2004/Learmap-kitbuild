@@ -48,7 +48,7 @@ Pinandito, A., Kharisma, A. P., dan Akbar, M. A. (2025). Penerapan teori meaning
 
 Rey, G. D., Beege, M., Nebel, S., Wirzberger, M., Schmitt, T. H., dan Schneider, S. (2019). A meta-analysis of the segmenting effect. _Educational Psychology Review_, _31_(2), 389–419. https://doi.org/10.1007/s10648-018-9456-4
 
-Ridwan, R., Riatma, G. P., Sintiya, E. S., Nurhasan, U., dan Andoko, B. S. (t.t.). _Segmentation Approach to Improve the Efficiency of Concept Map Reconstruction Activity for Reading Support_ [Manuskrip tidak dipublikasikan]. Jurusan Teknologi Informasi, Politeknik Negeri Malang.
+Ridwan, R., Riatma, G. P., Nurhasan, U., Sintiya, E. S., dan Andoko, B. S. (2026). _Segmentation Approach to Improve the Efficiency of Concept Map Reconstruction Activity for Reading Support_. Dalam _2026 Ninth International Conference on Vocational Education and Electrical Engineering (ICVEE)_ (hlm. 116–121). IEEE. https://doi.org/10.1109/ICVEE71133.2026.11766594
 
 Rismanto, R., Pinandito, A., Andoko, B. S., Hayashi, Y., dan Hirashima, T. (2024). Evaluating the Kit-Build concept mapping process using sub-map scoring. _Research and Practice in Technology Enhanced Learning_, _19_, 021. https://doi.org/10.58459/rptel.2024.19021
 
